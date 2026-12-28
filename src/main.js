@@ -5,6 +5,7 @@ import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
 import { DetailViewController } from './ui/detailView.js';
 import { revealHeadingLetters, bindMagneticButtons, animateCardsStagger } from './ui/motion.js';
+import { initTheme, subscribeTheme } from './ui/theme.js';
 
 const state = {
   currentView: 'hero',
@@ -32,6 +33,8 @@ const shapeHudFill = document.getElementById('shape-hud-fill');
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
 
+initTheme();
+
 const storm = new ParticleStorm(document.getElementById('scene-container'));
 initCustomCursor();
 
@@ -40,6 +43,11 @@ const detailController = new DetailViewController({
   onParticleStateChange: (mode) => {
     storm.setFaultState(mode);
   }
+});
+
+subscribeTheme((theme, tokens) => {
+  storm.applyTheme(theme, tokens);
+  detailController.refreshTheme();
 });
 
 function renderModelCardsAndHud() {

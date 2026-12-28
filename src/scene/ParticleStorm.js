@@ -9,6 +9,7 @@ import {
   sampleRepairHelix
 } from './shapeGenerators.js';
 import { PARTICLE_STYLE } from '../config/particleStyle.js';
+import { readThemeColors } from '../ui/theme.js';
 
 // Adjust this single value (in screen pixels) to change the cursor particle scatter radius
 export const CURSOR_SCATTER_RADIUS_PX = 135;
@@ -172,6 +173,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uEnergyHighlight;
   uniform float uBloomIntensity;
   uniform float uBrightnessBoost;
+  uniform float uLightMode;
 
   varying float vSeed;
   varying float vEnergy;
@@ -182,7 +184,22 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Shared punchy core + soft radial bloom halo across all sections
+    if (uLightMode > 0.5) {
+      // Light mode: crisp normal-blended particles (no bloom, no white blowout)
+      vec3 baseColor = mix(uColorCyan, uColorIce, vSeed);
+      vec3 blueColor = mix(uColorBlue, uColorIce, vSeed * 0.5);
+      vec3 faultColor = mix(uColorFault, uColorFaultHot, vSeed * 0.3);
+
+      vec3 color = mix(baseColor, blueColor, uBlueMix);
+      color = mix(color, faultColor, uFaultMix);
+
+      float disc = smoothstep(0.5, 0.14, d);
+      float alpha = disc * (0.76 + vDepth * 0.24) * uOpacityScale;
+      gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.94));
+      return;
+    }
+
+    // Dark mode: shared punchy core + soft radial bloom halo across all sections
     float core = smoothstep(0.32, 0.0, d);
     float glow = pow(smoothstep(0.5, 0.04, d), uGlowFalloff);
     float bloom = exp(-d * d * 14.0) * uBloomIntensity;
@@ -217,12 +234,19 @@ const SHOCKWAVE_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uColor;
   uniform float uBloomIntensity;
   uniform float uBrightnessBoost;
+  uniform float uLightMode;
   varying vec2 vUv;
 
   void main() {
     vec2 centered = vUv - vec2(0.5);
     float r = length(centered) * 2.0;
-    float ring = smoothstep(0.68, 0.91, r) * (1.0 - smoothstep(0.91, 1.0, r));
+    float ring = smoothstep(0.7, 0.91, r) * (1.0 - smoothstep(0.91, 1.0, r));
+    if (uLightMode > 0.5) {
+      float alpha = clamp(ring * uOpacity * 0.72, 0.0, 0.85);
+      if (alpha < 0.005) discard;
+      gl_FragColor = vec4(uColor, alpha);
+      return;
+    }
     float innerHalo = smoothstep(0.4, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r)) * uBloomIntensity;
     float alpha = clamp((ring + innerHalo) * uOpacity, 0.0, 1.0);
     if (alpha < 0.005) discard;
@@ -260,6 +284,9 @@ export class ParticleStorm {
     this.currentToKey = 'title';
     this.activeShapeKey = 'title';
     this.currentOpacityPreset = 'full';
+    this.currentFaultMode = 'neutral';
+    this.themeTokens = readThemeColors();
+    this.isLightMode = this.themeTokens.isLight;
 
     this.cameraAnchor = new THREE.Vector3(0, 0, 14.5);
     this.lookTarget = new THREE.Vector3(0, 0, 0);
@@ -318,7 +345,7 @@ export class ParticleStorm {
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
-    this.renderer.setClearColor(0x05070a, 1);
+    this.renderer.setClearColor(new THREE.Color(this.themeTokens.bg), 1);
 
     this.lastTouchTime = 0;
     this.orientationTimers = [];
@@ -408,19 +435,20 @@ export class ParticleStorm {
       uShapeSpin: { value: 0.0 },
       uSpinMode: { value: 0.0 },
 
-      uColorCyan: { value: new THREE.Color(PARTICLE_STYLE.colors.cyan) },
-      uColorIce: { value: new THREE.Color(PARTICLE_STYLE.colors.ice) },
-      uColorFault: { value: new THREE.Color(PARTICLE_STYLE.colors.fault) },
-      uColorFaultHot: { value: new THREE.Color(PARTICLE_STYLE.colors.faultHot) },
-      uColorBlue: { value: new THREE.Color(PARTICLE_STYLE.colors.blue) },
+      uColorCyan: { value: new THREE.Color(this.themeTokens.particles.primary) },
+      uColorIce: { value: new THREE.Color(this.themeTokens.particles.secondary) },
+      uColorFault: { value: new THREE.Color(this.themeTokens.particles.fault) },
+      uColorFaultHot: { value: new THREE.Color(this.themeTokens.particles.faultHot) },
+      uColorBlue: { value: new THREE.Color(this.themeTokens.particles.settled) },
       uFaultMix: { value: 0.0 },
       uBlueMix: { value: 0.0 },
       uOpacityScale: { value: this.getOpacityPreset('full') },
       uGlowFalloff: { value: PARTICLE_STYLE.glow.falloff },
-      uCoreHighlight: { value: PARTICLE_STYLE.glow.coreHighlight },
+      uCoreHighlight: { value: this.isLightMode ? 0.0 : PARTICLE_STYLE.glow.coreHighlight },
       uEnergyHighlight: { value: PARTICLE_STYLE.glow.energyHighlight },
-      uBloomIntensity: { value: PARTICLE_STYLE.bloom.intensity },
-      uBrightnessBoost: { value: PARTICLE_STYLE.bloom.brightnessBoost }
+      uBloomIntensity: { value: this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity },
+      uBrightnessBoost: { value: this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost },
+      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 }
     };
 
     const material = new THREE.ShaderMaterial({
@@ -429,7 +457,7 @@ export class ParticleStorm {
       fragmentShader: PARTICLE_FRAGMENT_SHADER,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending
+      blending: this.isLightMode ? THREE.NormalBlending : THREE.AdditiveBlending
     });
 
     this.points = new THREE.Points(this.geometry, material);
@@ -441,9 +469,10 @@ export class ParticleStorm {
     const ringGeo = new THREE.PlaneGeometry(2.4, 2.4);
     this.shockRingUniforms = {
       uOpacity: { value: 0.0 },
-      uColor: { value: new THREE.Color(PARTICLE_STYLE.colors.cyan) },
-      uBloomIntensity: { value: PARTICLE_STYLE.bloom.intensity },
-      uBrightnessBoost: { value: PARTICLE_STYLE.bloom.brightnessBoost }
+      uColor: { value: new THREE.Color(this.themeTokens.particles.primary) },
+      uBloomIntensity: { value: this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity },
+      uBrightnessBoost: { value: this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost },
+      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 }
     };
     const ringMat = new THREE.ShaderMaterial({
       uniforms: this.shockRingUniforms,
@@ -451,7 +480,7 @@ export class ParticleStorm {
       fragmentShader: SHOCKWAVE_FRAGMENT_SHADER,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending
+      blending: this.isLightMode ? THREE.NormalBlending : THREE.AdditiveBlending
     });
     this.shockRing = new THREE.Mesh(ringGeo, ringMat);
     this.shockRing.visible = false;
@@ -473,6 +502,11 @@ export class ParticleStorm {
 
   getOpacityPreset(preset = 'hero') {
     const mobile = isMobileViewport();
+    if (this.isLightMode) {
+      if (preset === 'full') return 0.9;
+      if (preset === 'detail') return mobile ? 0.5 : 0.62;
+      return mobile ? 0.82 : 0.86;
+    }
     if (preset === 'full') {
       return mobile ? PARTICLE_STYLE.opacity.fullMobile : PARTICLE_STYLE.opacity.fullDesktop;
     }
@@ -480,6 +514,52 @@ export class ParticleStorm {
       return mobile ? PARTICLE_STYLE.opacity.behindDetailMobile : PARTICLE_STYLE.opacity.behindDetailDesktop;
     }
     return mobile ? PARTICLE_STYLE.opacity.behindHeroMobile : PARTICLE_STYLE.opacity.behindHeroDesktop;
+  }
+
+  /**
+   * Live theme switch without restarting animations or morph states.
+   * Reads colors directly from CSS variables via tokens.
+   */
+  applyTheme(theme, tokens = readThemeColors()) {
+    this.themeTokens = tokens;
+    this.isLightMode = theme === 'light';
+    if (!this.renderer || !this.uniforms) return;
+
+    this.renderer.setClearColor(new THREE.Color(tokens.bg), 1);
+
+    this.uniforms.uColorCyan.value.set(tokens.particles.primary);
+    this.uniforms.uColorIce.value.set(tokens.particles.secondary);
+    this.uniforms.uColorFault.value.set(tokens.particles.fault);
+    this.uniforms.uColorFaultHot.value.set(tokens.particles.faultHot);
+    this.uniforms.uColorBlue.value.set(tokens.particles.settled);
+
+    this.uniforms.uLightMode.value = this.isLightMode ? 1.0 : 0.0;
+    this.uniforms.uBloomIntensity.value = this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity;
+    this.uniforms.uBrightnessBoost.value = this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost;
+    this.uniforms.uCoreHighlight.value = this.isLightMode ? 0.0 : PARTICLE_STYLE.glow.coreHighlight;
+    this.uniforms.uOpacityScale.value = this.getOpacityPreset(this.currentOpacityPreset);
+
+    const blending = this.isLightMode ? THREE.NormalBlending : THREE.AdditiveBlending;
+    if (this.points && this.points.material) {
+      this.points.material.blending = blending;
+      this.points.material.needsUpdate = true;
+    }
+
+    if (this.shockRing && this.shockRing.material && this.shockRingUniforms) {
+      this.shockRing.material.blending = blending;
+      this.shockRing.material.needsUpdate = true;
+      this.shockRingUniforms.uLightMode.value = this.isLightMode ? 1.0 : 0.0;
+      this.shockRingUniforms.uBloomIntensity.value = this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity;
+      this.shockRingUniforms.uBrightnessBoost.value = this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost;
+
+      const activeRingColor =
+        this.currentFaultMode === 'fault'
+          ? tokens.particles.fault
+          : this.currentFaultMode === 'corrected'
+            ? tokens.particles.settled
+            : tokens.particles.primary;
+      this.shockRingUniforms.uColor.value.set(activeRingColor);
+    }
   }
 
   /**
@@ -491,6 +571,9 @@ export class ParticleStorm {
     this.currentToKey = 'title';
     this.activeShapeKey = 'title';
     this.currentOpacityPreset = 'full';
+    this.currentFaultMode = 'neutral';
+    this.themeTokens = readThemeColors();
+    this.isLightMode = this.themeTokens.isLight;
     this.uploadAttribute('aPosFrom', this.shapes.scatter);
     this.uploadAttribute('aPosTo', this.shapes.title);
     this.uniforms.uSpinMode.value = 0.0;
@@ -695,9 +778,11 @@ export class ParticleStorm {
    */
   setFaultState(mode) {
     if (!this.uniforms) return;
+    this.currentFaultMode = mode;
     if (this.faultTween) this.faultTween.kill();
 
     const duration = this.reducedMotion ? 0.01 : 0.65;
+    const pColors = this.themeTokens ? this.themeTokens.particles : PARTICLE_STYLE.colors;
 
     if (mode === 'fault') {
       this.faultTween = gsap.timeline()
@@ -705,7 +790,7 @@ export class ParticleStorm {
         .to(this.uniforms.uBlueMix, { value: 0.0, duration, ease: 'power2.out' }, 0)
         .to(this.uniforms.uJitter, { value: this.reducedMotion ? 0.08 : 1.0, duration: 0.35, ease: 'power2.out' }, 0);
       if (this.shockRingUniforms) {
-        this.shockRingUniforms.uColor.value.set(PARTICLE_STYLE.colors.fault);
+        this.shockRingUniforms.uColor.value.set(pColors.fault);
       }
     } else if (mode === 'corrected') {
       this.faultTween = gsap.timeline()
@@ -713,7 +798,7 @@ export class ParticleStorm {
         .to(this.uniforms.uFaultMix, { value: 0.0, duration: 0.75, ease: 'power2.out' }, 0)
         .to(this.uniforms.uBlueMix, { value: 1.0, duration: 0.75, ease: 'power2.out' }, 0);
       if (this.shockRingUniforms) {
-        this.shockRingUniforms.uColor.value.set(PARTICLE_STYLE.colors.blue);
+        this.shockRingUniforms.uColor.value.set(pColors.settled || pColors.blue);
       }
     } else {
       this.faultTween = gsap.timeline()
@@ -721,7 +806,7 @@ export class ParticleStorm {
         .to(this.uniforms.uFaultMix, { value: 0.0, duration, ease: 'power2.out' }, 0)
         .to(this.uniforms.uBlueMix, { value: 0.0, duration, ease: 'power2.out' }, 0);
       if (this.shockRingUniforms) {
-        this.shockRingUniforms.uColor.value.set(PARTICLE_STYLE.colors.cyan);
+        this.shockRingUniforms.uColor.value.set(pColors.primary || pColors.cyan);
       }
     }
   }

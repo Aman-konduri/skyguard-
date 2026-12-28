@@ -9,6 +9,7 @@ import {
   Tooltip,
   Legend
 } from 'chart.js';
+import { readThemeColors } from './theme.js';
 
 Chart.register(
   LineController,
@@ -93,6 +94,7 @@ export class TelemetryChartManager {
   constructor(canvas) {
     this.canvas = canvas;
     this.chart = null;
+    this.lastRenderArgs = null;
     this.onOrientationResize = () => {
       if (!window.matchMedia('(max-width: 768px)').matches || !this.chart) return;
       setTimeout(() => {
@@ -102,8 +104,14 @@ export class TelemetryChartManager {
     window.addEventListener('orientationchange', this.onOrientationResize, { passive: true });
   }
 
-  render({ rows, metric = 'temperature', result = null, modelId = null }) {
+  updateTheme() {
+    if (!this.lastRenderArgs) return;
+    this.render({ ...this.lastRenderArgs, skipAnimation: true });
+  }
+
+  render({ rows, metric = 'temperature', result = null, modelId = null, skipAnimation = false }) {
     if (!this.canvas || !rows || !rows.length) return;
+    this.lastRenderArgs = { rows, metric, result, modelId };
 
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -117,10 +125,11 @@ export class TelemetryChartManager {
     const isMobile = window.matchMedia('(max-width: 768px)').matches;
     const meta = METRIC_META[metric] || METRIC_META.temperature;
     const labels = formatTimestamps(rows.map((r) => r.timestamp));
+    const palette = readThemeColors().chart;
 
-    const cyanFill = ctx.createLinearGradient(0, 0, 0, 280);
-    cyanFill.addColorStop(0, 'rgba(92, 225, 255, 0.24)');
-    cyanFill.addColorStop(1, 'rgba(92, 225, 255, 0.0)');
+    const areaFill = ctx.createLinearGradient(0, 0, 0, 280);
+    areaFill.addColorStop(0, palette.fillTop);
+    areaFill.addColorStop(1, palette.fillBottom);
 
     const datasets = [];
 
@@ -132,32 +141,32 @@ export class TelemetryChartManager {
       datasets.push({
         label: `Original ${meta.label} (${meta.unit})`,
         data: origSeries,
-        borderColor: '#FF6B5C',
-        backgroundColor: 'rgba(255, 107, 92, 0.08)',
+        borderColor: palette.alert,
+        backgroundColor: palette.alertFill,
         borderWidth: 2,
         borderDash: [6, 4],
         tension: 0.26,
         spanGaps: false,
         pointRadius: origSeries.map((_, idx) => (imputedSet.has(idx) ? 5 : 2)),
         pointHoverRadius: 6,
-        pointBackgroundColor: origSeries.map((_, idx) => (imputedSet.has(idx) ? '#FF6B5C' : 'rgba(255, 107, 92, 0.45)')),
-        pointBorderColor: '#05070A',
+        pointBackgroundColor: origSeries.map((_, idx) => (imputedSet.has(idx) ? palette.alert : palette.alertSoft)),
+        pointBorderColor: palette.pointBorder,
         pointBorderWidth: 1.5
       });
 
       datasets.push({
         label: `Corrected ${meta.label} (${meta.unit})`,
         data: corrSeries,
-        borderColor: '#5CE1FF',
-        backgroundColor: cyanFill,
+        borderColor: palette.line,
+        backgroundColor: areaFill,
         fill: true,
         borderWidth: 2.4,
         tension: 0.3,
         spanGaps: true,
         pointRadius: corrSeries.map((_, idx) => (imputedSet.has(idx) ? 4.5 : 2)),
         pointHoverRadius: 6,
-        pointBackgroundColor: corrSeries.map((_, idx) => (imputedSet.has(idx) ? '#5CE1FF' : '#05070A')),
-        pointBorderColor: '#5CE1FF',
+        pointBackgroundColor: corrSeries.map((_, idx) => (imputedSet.has(idx) ? palette.line : palette.pointBorder)),
+        pointBorderColor: palette.line,
         pointBorderWidth: 1.6
       });
     } else {
@@ -167,21 +176,22 @@ export class TelemetryChartManager {
       datasets.push({
         label: `${meta.label} (${meta.unit})`,
         data: values,
-        borderColor: '#5CE1FF',
-        backgroundColor: cyanFill,
+        borderColor: palette.line,
+        backgroundColor: areaFill,
         fill: true,
         borderWidth: 2.3,
         tension: 0.28,
         spanGaps: false,
         pointRadius: values.map((_, idx) => (anomalySet.has(idx) ? 5.5 : 2.5)),
         pointHoverRadius: 7,
-        pointBackgroundColor: values.map((_, idx) => (anomalySet.has(idx) ? '#FF6B5C' : '#5CE1FF')),
-        pointBorderColor: values.map((_, idx) => (anomalySet.has(idx) ? '#F2F5F7' : '#05070A')),
+        pointBackgroundColor: values.map((_, idx) => (anomalySet.has(idx) ? palette.alert : palette.line)),
+        pointBorderColor: values.map((_, idx) => (anomalySet.has(idx) ? palette.anomalyPointBorder : palette.pointBorder)),
         pointBorderWidth: values.map((_, idx) => (anomalySet.has(idx) ? 2 : 1.2))
       });
     }
 
-    const progressiveAnim = buildProgressiveLineAnimation(labels.length, reducedMotion);
+    const disableAnim = reducedMotion || skipAnimation;
+    const progressiveAnim = buildProgressiveLineAnimation(labels.length, disableAnim);
 
     this.chart = new Chart(ctx, {
       type: 'line',
@@ -192,7 +202,7 @@ export class TelemetryChartManager {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: reducedMotion ? false : undefined,
+        animation: disableAnim ? false : undefined,
         animations: progressiveAnim || undefined,
         interaction: {
           mode: 'index',
@@ -204,23 +214,23 @@ export class TelemetryChartManager {
             position: 'top',
             align: isMobile ? 'start' : 'end',
             labels: {
-              color: '#F2F5F7',
+              color: palette.legend,
               usePointStyle: true,
               pointStyle: 'circle',
               boxWidth: 8,
               padding: isMobile ? 10 : 16,
               font: {
                 family: "'Space Grotesk', system-ui, sans-serif",
-                size: isMobile ? 12 : 12,
+                size: 12,
                 weight: '500'
               }
             }
           },
           tooltip: {
-            backgroundColor: 'rgba(8, 12, 18, 0.94)',
-            titleColor: '#F2F5F7',
-            bodyColor: '#D6E2EC',
-            borderColor: 'rgba(92, 225, 255, 0.3)',
+            backgroundColor: palette.tooltipBg,
+            titleColor: palette.tooltipTitle,
+            bodyColor: palette.tooltipBody,
+            borderColor: palette.tooltipBorder,
             borderWidth: 1,
             padding: 12,
             cornerRadius: 10,
@@ -247,11 +257,11 @@ export class TelemetryChartManager {
         scales: {
           x: {
             grid: {
-              color: 'rgba(242, 245, 247, 0.05)',
+              color: palette.grid,
               drawBorder: false
             },
             ticks: {
-              color: isMobile ? 'rgba(242, 245, 247, 0.78)' : 'rgba(242, 245, 247, 0.58)',
+              color: isMobile ? palette.tickMobile : palette.tick,
               maxRotation: 0,
               autoSkip: true,
               maxTicksLimit: isMobile ? (window.innerWidth <= 430 ? 4 : 5) : 7,
@@ -263,11 +273,11 @@ export class TelemetryChartManager {
           },
           y: {
             grid: {
-              color: 'rgba(242, 245, 247, 0.07)',
+              color: palette.grid,
               drawBorder: false
             },
             ticks: {
-              color: isMobile ? 'rgba(242, 245, 247, 0.82)' : 'rgba(242, 245, 247, 0.68)',
+              color: isMobile ? palette.tickMobile : palette.tick,
               maxTicksLimit: isMobile ? 5 : undefined,
               font: {
                 family: "'Space Grotesk', system-ui, sans-serif",

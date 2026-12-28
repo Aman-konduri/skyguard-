@@ -178,6 +178,12 @@ export class DetailViewController {
     revealHeadingLetters(this.els.title, { delay: 0.08, stagger: 0.022 });
   }
 
+  refreshTheme() {
+    if (this.chartManager) {
+      this.chartManager.updateTheme();
+    }
+  }
+
   loadSample(sampleId) {
     const sample = getSampleById(sampleId);
     this.activeSampleId = sample.id;
