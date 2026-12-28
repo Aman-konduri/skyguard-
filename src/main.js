@@ -89,7 +89,7 @@ function renderModelCardsAndHud() {
       if (state.currentView === 'selector' && !state.transitioning) {
         state.activeShapeIndex = idx;
         updateShapeHud(idx, idx / (MODELS.length - 1));
-        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacity: 0.78 });
+        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacityPreset: 'hero' });
       }
     });
     card.addEventListener('focus', () => {
@@ -97,7 +97,7 @@ function renderModelCardsAndHud() {
       if (state.currentView === 'selector' && !state.transitioning) {
         state.activeShapeIndex = idx;
         updateShapeHud(idx, idx / (MODELS.length - 1));
-        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacity: 0.78 });
+        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacityPreset: 'hero' });
       }
     });
     card.addEventListener('click', () => openModelDetail(id));
@@ -112,7 +112,7 @@ function renderModelCardsAndHud() {
       }
       state.activeShapeIndex = idx;
       updateShapeHud(idx, idx / (MODELS.length - 1));
-      storm.morphToShape(MODELS[idx].id, { duration: 0.85, breakAmount: 0.85, opacity: 0.78 });
+      storm.morphToShape(MODELS[idx].id, { duration: 0.85, breakAmount: 0.85, opacityPreset: 'hero' });
     });
   });
 
@@ -233,7 +233,7 @@ function navigateTo(viewName) {
     state.activeModelId = null;
     storm.setFaultState('neutral');
     storm.setViewCamera('hero');
-    storm.morphToShape('title', { duration: 1.0, breakAmount: 0.85, opacity: 0.78 });
+    storm.morphToShape('title', { duration: 1.0, breakAmount: 0.85, opacityPreset: 'hero' });
     switchView('hero', {
       onRevealed: () => {
         revealHeadingLetters(heroTitle, { delay: 0.05 });
@@ -244,7 +244,7 @@ function navigateTo(viewName) {
     state.activeShapeIndex = 0;
     storm.setFaultState('neutral');
     storm.setViewCamera('selector');
-    storm.morphToShape(MODELS[0].id, { duration: 1.0, breakAmount: 0.9, opacity: 0.78 });
+    storm.morphToShape(MODELS[0].id, { duration: 1.0, breakAmount: 0.9, opacityPreset: 'hero' });
     updateShapeHud(0, 0);
     switchView('selector', {
       onRevealed: () => {

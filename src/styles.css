@@ -171,14 +171,16 @@ body.has-custom-cursor [role='button'] {
   margin-top: -14px;
 }
 
-/* Short Atmospheric Loader */
+/* Short Atmospheric Loader — translucent so shared bright GPU particles glow through */
 .app-loader {
   position: fixed;
   inset: 0;
   z-index: 150;
   display: grid;
   place-items: center;
-  background: var(--bg);
+  background: rgba(5, 7, 10, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .loader-inner {
