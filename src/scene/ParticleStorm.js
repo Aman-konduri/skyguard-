@@ -9,6 +9,9 @@ import {
   sampleRepairHelix
 } from './shapeGenerators.js';
 
+// Adjust this single value (in screen pixels) to change the cursor particle scatter radius
+export const CURSOR_SCATTER_RADIUS_PX = 70;
+
 const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
@@ -21,6 +24,7 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform vec3 uMouseWorld;
   uniform vec2 uMouseVel;
   uniform float uCursorActive;
+  uniform float uCursorRadius;
 
   uniform vec3 uShockOrigin;
   uniform float uShockProgress;
@@ -95,18 +99,20 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
 
     float energy = breakWave * 0.65 + uFlyBurst * 0.8;
 
-    // Cursor repulsion with elastic spring-back feel
-    if (uCursorActive > 0.001) {
+    // Cursor repulsion: strongest at the cursor, fading smoothly to zero at uCursorRadius (no hard ring)
+    if (uCursorActive > 0.001 && uCursorRadius > 0.001) {
       vec2 toParticle = pos.xy - uMouseWorld.xy;
       float dist = length(toParticle);
-      float radius = 3.2;
-      float falloff = smoothstep(radius, 0.0, dist);
-      float springPush = falloff * falloff * uCursorActive;
-      vec2 dir = dist > 0.001 ? normalize(toParticle) : vec2(cos(aSeed * 6.28), sin(aSeed * 6.28));
-      vec2 tangent = vec2(-dir.y, dir.x);
-      pos.xy += (dir * 2.25 + tangent * 0.45 + uMouseVel * 0.85) * springPush;
-      pos.z += springPush * 1.45;
-      energy += springPush * 0.9;
+      if (dist < uCursorRadius) {
+        float norm = dist / uCursorRadius;
+        float falloff = pow(1.0 - norm, 2.5);
+        float softPush = falloff * uCursorActive;
+        vec2 dir = dist > 0.001 ? normalize(toParticle) : vec2(cos(aSeed * 6.28), sin(aSeed * 6.28));
+        vec2 tangent = vec2(-dir.y, dir.x);
+        pos.xy += (dir * (uCursorRadius * 0.36) + tangent * (uCursorRadius * 0.08) + uMouseVel * 0.22) * softPush;
+        pos.z += softPush * 0.32;
+        energy += softPush * 0.12;
+      }
     }
 
     // Click / tap explosion burst with expanding shockwave front
@@ -361,6 +367,7 @@ export class ParticleStorm {
       uMouseWorld: { value: new THREE.Vector3(99, 99, 0) },
       uMouseVel: { value: new THREE.Vector2(0, 0) },
       uCursorActive: { value: 0.0 },
+      uCursorRadius: { value: 1.0 },
 
       uShockOrigin: { value: new THREE.Vector3(0, 0, 0) },
       uShockProgress: { value: 0.0 },
@@ -896,11 +903,17 @@ export class ParticleStorm {
     const targetActive = this.pointerInside && !this.reducedMotion ? Math.min(1.0, 0.55 + pointerSpeed * 0.6) : 0.0;
     this.cursorActive += (targetActive - this.cursorActive) * (this.pointerInside ? 0.14 : 0.08);
 
+    const viewportH =
+      (isMobileViewport() && window.visualViewport ? window.visualViewport.height : window.innerHeight) || 720;
+    const visibleWorldH = 2 * Math.abs(this.camera.position.z) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const cursorWorldRadius = (CURSOR_SCATTER_RADIUS_PX / viewportH) * visibleWorldH;
+
     this.uniforms.uTime.value = this.elapsedTime;
     this.uniforms.uShapeSpin.value = this.shapeSpin;
     this.uniforms.uMouseWorld.value.copy(this.mouseWorldCurrent);
     this.uniforms.uMouseVel.value.copy(this.mouseVel);
     this.uniforms.uCursorActive.value = this.cursorActive;
+    this.uniforms.uCursorRadius.value = cursorWorldRadius;
 
     // Gentle idle breathing + subtle mouse camera parallax
     const idleX = Math.sin(this.elapsedTime * 0.34) * 0.24 * motionFactor;
