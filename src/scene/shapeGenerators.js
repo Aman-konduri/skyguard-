@@ -360,3 +360,24 @@ export function sampleRepairHelix(count) {
 
   return shuffleTriples(positions, 607);
 }
+
+/**
+ * HIMAWARI transition ring — annular orbital band around the center scan reticle
+ */
+export function sampleHimawariRing(count) {
+  const rand = createSeededRandom(707);
+  const positions = new Float32Array(count * 3);
+
+  for (let i = 0; i < count; i += 1) {
+    const i3 = i * 3;
+    const angle = rand() * Math.PI * 2;
+    const band = (rand() + rand()) * 0.5; // organically dense annular band
+    const radius = 1.95 + band * 2.95;
+
+    positions[i3] = Math.cos(angle) * radius;
+    positions[i3 + 1] = Math.sin(angle) * radius * 0.96;
+    positions[i3 + 2] = (rand() - 0.5) * 0.45;
+  }
+
+  return shuffleTriples(positions, 708);
+}

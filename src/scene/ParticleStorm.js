@@ -6,7 +6,8 @@ import {
   sampleCycloneSpiral,
   sampleWarningTriangle,
   sampleSensorChip,
-  sampleRepairHelix
+  sampleRepairHelix,
+  sampleHimawariRing
 } from './shapeGenerators.js';
 import { PARTICLE_STYLE } from '../config/particleStyle.js';
 import { readThemeColors } from '../ui/theme.js';
@@ -497,7 +498,8 @@ export class ParticleStorm {
       cyclone: sampleCycloneSpiral(n),
       fault: sampleWarningTriangle(n),
       degradation: sampleSensorChip(n),
-      imputation: sampleRepairHelix(n)
+      imputation: sampleRepairHelix(n),
+      himawariRing: sampleHimawariRing(n)
     };
   }
 
@@ -1002,6 +1004,88 @@ export class ParticleStorm {
       duration: 0.5,
       ease: 'power2.out'
     }, 0.54);
+
+    this.cameraTween = tl;
+  }
+
+  /**
+   * Cyclone → HIMAWARI transition (~1s):
+   * Cyclone particle shape bursts apart, regathers into the ring of dots, then fades in HIMAWARI UI.
+   */
+  triggerCycloneToHimawari(onReveal) {
+    if (!this.renderer || !this.shapes.himawariRing) {
+      if (onReveal) onReveal();
+      return;
+    }
+
+    if (this.morphTween) this.morphTween.kill();
+    if (this.cameraTween) this.cameraTween.kill();
+    if (this.layoutTween) this.layoutTween.kill();
+    this.selectorLayoutActive = false;
+
+    if (this.reducedMotion) {
+      this.uniforms.uTunnelMode.value = 0.0;
+      this.uniforms.uCardFadeEnabled.value = 0.0;
+      this.uniforms.uShapeOffset.value.set(0, 0, 0);
+      this.uniforms.uShapeScale.value = 1.0;
+      if (onReveal) onReveal();
+      return;
+    }
+
+    this.uniforms.uTunnelMode.value = 0.0;
+    this.uniforms.uCardFadeEnabled.value = 0.0;
+    this.scrollVelocityTarget = 0;
+
+    // Set current cyclone shape as departure, HIMAWARI ring as destination
+    this.currentFromKey = 'cyclone';
+    this.currentToKey = 'himawariRing';
+    this.activeShapeKey = 'himawariRing';
+    this.uploadAttribute('aPosFrom', this.shapes.cyclone);
+    this.uploadAttribute('aPosTo', this.shapes.himawariRing);
+    this.uniforms.uMorphProgress.value = 0.0;
+    this.uniforms.uBreakAmount.value = 0.6;
+    this.uniforms.uSpinMode.value = 1.0;
+
+    const tl = gsap.timeline();
+
+    // 1. Burst cyclone particles outward (0.00s - 0.38s)
+    tl.to(this.uniforms.uFlyBurst, {
+      value: 0.78,
+      duration: 0.36,
+      ease: 'power2.out'
+    }, 0);
+
+    tl.to(this.uniforms.uShapeOffset.value, {
+      x: 0,
+      y: 0,
+      z: 0,
+      duration: 0.42,
+      ease: 'power2.inOut'
+    }, 0);
+
+    tl.to(this.uniforms.uShapeScale, {
+      value: 1.0,
+      duration: 0.42,
+      ease: 'power2.inOut'
+    }, 0);
+
+    // 2. Regather smoothly into the HIMAWARI ring of dots (0.34s - 0.86s)
+    tl.to(this.uniforms.uMorphProgress, {
+      value: 1.0,
+      duration: 0.54,
+      ease: 'power3.out'
+    }, 0.32);
+
+    tl.to(this.uniforms.uFlyBurst, {
+      value: 0.0,
+      duration: 0.5,
+      ease: 'power3.out'
+    }, 0.36);
+
+    // 3. Fade in HIMAWARI full-screen interface (~0.78s mark, completing ~1.05s)
+    tl.add(() => {
+      if (onReveal) onReveal();
+    }, 0.78);
 
     this.cameraTween = tl;
   }

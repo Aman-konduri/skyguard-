@@ -6,6 +6,7 @@ import { MODELS, getModelById } from './config/models.js';
 import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
 import { DetailViewController } from './ui/detailView.js';
+import { HimawariViewController } from './ui/himawariView.js';
 import { revealHeadingLetters, bindMagneticButtons } from './ui/motion.js';
 import { initTheme, subscribeTheme } from './ui/theme.js';
 
@@ -25,7 +26,8 @@ let lenisTickerFn = null;
 const views = {
   hero: document.getElementById('view-hero'),
   selector: document.getElementById('view-selector'),
-  detail: document.getElementById('view-detail')
+  detail: document.getElementById('view-detail'),
+  himawari: document.getElementById('view-himawari')
 };
 
 const heroTitle = document.getElementById('hero-title');
@@ -50,6 +52,10 @@ const detailController = new DetailViewController({
   onParticleStateChange: (mode) => {
     storm.setFaultState(mode);
   }
+});
+
+const himawariController = new HimawariViewController({
+  onBack: () => closeHimawariToSelector()
 });
 
 subscribeTheme((theme, tokens) => {
@@ -424,11 +430,130 @@ function navigateTo(viewName) {
   }
 }
 
+function openHimawariView() {
+  if (state.transitioning) return;
+  state.activeModelId = 'cyclone';
+  state.transitioning = true;
+
+  const prevEl = views[state.currentView];
+  const himawariEl = views.himawari;
+
+  gsap.to(prevEl, {
+    opacity: 0,
+    scale: 0.96,
+    duration: reducedMotion() ? 0.01 : 0.28,
+    ease: 'power2.in',
+    onComplete: () => {
+      destroySelectorScrollTrigger();
+      prevEl.hidden = true;
+      prevEl.classList.remove('is-active');
+      prevEl.style.opacity = '';
+      prevEl.style.transform = '';
+    }
+  });
+
+  // Cyclone shape bursts apart, regathers into the ring of dots, then HIMAWARI fades in (~1s total)
+  storm.triggerCycloneToHimawari(() => {
+    state.currentView = 'himawari';
+    updateNavActive('detail');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    himawariEl.hidden = false;
+    himawariEl.classList.add('is-active');
+    himawariController.open();
+
+    if (reducedMotion()) {
+      himawariEl.style.opacity = '';
+      state.transitioning = false;
+      const reticle = document.getElementById('himawari-reticle');
+      if (reticle) reticle.focus({ preventScroll: true });
+      return;
+    }
+
+    gsap.fromTo(
+      himawariEl,
+      { opacity: 0 },
+      {
+        opacity: 1,
+        duration: 0.34,
+        ease: 'power2.out',
+        clearProps: 'opacity',
+        onComplete: () => {
+          state.transitioning = false;
+          const reticle = document.getElementById('himawari-reticle');
+          if (reticle) reticle.focus({ preventScroll: true });
+        }
+      }
+    );
+  });
+}
+
+function closeHimawariToSelector() {
+  if (state.transitioning || state.currentView !== 'himawari') return;
+  state.transitioning = true;
+  const himawariEl = views.himawari;
+  const selectorEl = views.selector;
+
+  const finishClose = () => {
+    himawariController.close();
+    himawariEl.hidden = true;
+    himawariEl.classList.remove('is-active');
+    himawariEl.style.opacity = '';
+
+    state.currentView = 'selector';
+    state.activeModelId = null;
+    state.activeShapeIndex = 0;
+    updateNavActive('selector');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    selectorEl.hidden = false;
+    selectorEl.classList.add('is-active');
+
+    storm.setFaultState('neutral');
+    storm.setViewCamera('selector');
+    storm.setSelectorLayout(true);
+    storm.morphToShape(MODELS[0].id, { duration: 0.85, breakAmount: 0.8, opacityPreset: 'hero' });
+
+    gsap.fromTo(
+      selectorEl,
+      { opacity: 0, y: 14 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: reducedMotion() ? 0.01 : 0.38,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        onComplete: () => {
+          state.transitioning = false;
+          initSelectorScrollTrigger();
+          focusViewControl('selector');
+        }
+      }
+    );
+  };
+
+  if (reducedMotion()) {
+    finishClose();
+    return;
+  }
+
+  gsap.to(himawariEl, {
+    opacity: 0,
+    duration: 0.28,
+    ease: 'power2.in',
+    onComplete: finishClose
+  });
+}
+
 /**
- * Selecting a model: particles burst outward, camera flies through them, then detail view fades in
+ * Selecting a model: Cyclone opens full-screen HIMAWARI; other 3 models open existing Detail View
  */
 function openModelDetail(modelId) {
   if (state.transitioning) return;
+  if (modelId === 'cyclone') {
+    openHimawariView();
+    return;
+  }
   const model = getModelById(modelId);
   if (!model) return;
 

@@ -28,7 +28,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -333,6 +333,184 @@
         </div>
       </section>
     </main>
+
+    <!-- 4. HIMAWARI FULL-SCREEN SATELLITE VIEW (Cyclone & Severe Weather only; always dark style) -->
+    <section
+      id="view-himawari"
+      class="view-himawari"
+      aria-label="HIMAWARI Satellite Frame Analysis"
+      hidden
+    >
+      <canvas id="himawari-canvas" class="himawari-canvas" aria-hidden="true"></canvas>
+      <div class="himawari-grain" aria-hidden="true"></div>
+
+      <!-- Subtle corner registration marks -->
+      <span class="himawari-corner is-tl" aria-hidden="true"></span>
+      <span class="himawari-corner is-tr" aria-hidden="true"></span>
+      <span class="himawari-corner is-bl" aria-hidden="true"></span>
+      <span class="himawari-corner is-br" aria-hidden="true"></span>
+
+      <div class="himawari-shell">
+        <header class="himawari-header">
+          <div class="himawari-brand-block">
+            <div class="himawari-wordmark-row">
+              <h2 class="himawari-wordmark">HIMAWARI</h2>
+              <span class="himawari-brand-dot" aria-hidden="true"></span>
+            </div>
+            <p class="himawari-subtitle">SATELLITE FRAME ANALYSIS · v1.0</p>
+            <p class="himawari-state-line">
+              <span class="himawari-state-key">STATE</span>
+              <span class="himawari-state-arrow" aria-hidden="true">▸</span>
+              <span id="himawari-state-text" class="himawari-state-val">STANDBY</span>
+              <span class="himawari-cursor-block" aria-hidden="true"></span>
+            </p>
+          </div>
+
+          <div class="himawari-mode-banner" id="himawari-mode-banner" role="status" aria-live="polite">
+            ABYSS MODE ENGAGED
+          </div>
+
+          <div class="himawari-top-controls">
+            <button
+              type="button"
+              id="himawari-back-btn"
+              class="himawari-icon-btn himawari-back-btn"
+              aria-label="Back to SkyGuard models"
+              title="Back to models (Esc)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M14.5 10H5.5M5.5 10L9.75 5.75M5.5 10L9.75 14.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>BACK</span>
+            </button>
+
+            <button
+              type="button"
+              id="himawari-mode-btn"
+              class="himawari-icon-btn himawari-mode-btn is-active"
+              aria-label="Switch Surface or Abyss mode"
+              title="Switch mode (T)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.6" />
+                <path d="M12 4.5A7.5 7.5 0 0 1 12 19.5V4.5Z" fill="currentColor" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="himawari-sound-btn"
+              class="himawari-icon-btn himawari-sound-btn"
+              aria-label="Mute sound"
+              aria-pressed="true"
+              title="Toggle sound (S)"
+            >
+              <svg class="himawari-sound-on" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M5 9.5H9L14 5.5V18.5L9 14.5H5V9.5Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M17.2 9.2C18.2 10.2 18.2 13.8 17.2 14.8M19.5 7C21.5 9.4 21.5 14.6 19.5 17"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="himawari-sound-off" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M5 9.5H9L14 5.5V18.5L9 14.5H5V9.5Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M17 9.5L21 14.5M21 9.5L17 14.5"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="himawari-stage">
+          <div
+            id="himawari-reticle"
+            class="himawari-reticle"
+            role="button"
+            tabindex="0"
+            aria-label="Drop a satellite frame or click to scan"
+          >
+            <input id="himawari-file-input" type="file" accept="image/*" class="sr-only" />
+            <div class="himawari-reticle-outer-dash" aria-hidden="true"></div>
+            <div id="himawari-reticle-preview" class="himawari-reticle-preview" aria-hidden="true"></div>
+            <div class="himawari-scan-sweep" aria-hidden="true"></div>
+            <div id="himawari-reticle-copy" class="himawari-reticle-copy">
+              <span class="himawari-reticle-dot" aria-hidden="true"></span>
+              <span id="himawari-reticle-title" class="himawari-reticle-title">DROP A FRAME</span>
+              <span id="himawari-reticle-sub" class="himawari-reticle-sub">OR CLICK TO SCAN</span>
+              <span id="himawari-demo-pill" class="himawari-demo-pill" hidden>Demo</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="himawari-footer">
+          <dl class="himawari-telemetry">
+            <div class="himawari-row">
+              <dt>PHASE</dt>
+              <dd id="himawari-phase">STANDBY</dd>
+            </div>
+            <div class="himawari-row">
+              <dt>FRAGMENTS</dt>
+              <dd id="himawari-fragments">0360</dd>
+            </div>
+            <div class="himawari-row">
+              <dt>FRAME</dt>
+              <dd id="himawari-frame">—</dd>
+            </div>
+            <div class="himawari-row">
+              <dt>MODE</dt>
+              <dd id="himawari-mode-val">ABYSS</dd>
+            </div>
+            <div class="himawari-row himawari-row-signal">
+              <dt>SIGNAL</dt>
+              <dd class="himawari-signal-wrap">
+                <span class="himawari-signal-track" aria-hidden="true">
+                  <span id="himawari-signal-fill" class="himawari-signal-fill" style="width: 70%"></span>
+                </span>
+                <span id="himawari-signal-pct" class="himawari-signal-pct">70%</span>
+              </dd>
+            </div>
+            <div class="himawari-row">
+              <dt>VERDICT</dt>
+              <dd id="himawari-verdict">—</dd>
+            </div>
+          </dl>
+
+          <ul class="himawari-shortcuts" aria-label="Keyboard shortcuts">
+            <li><span>R</span> · REPLAY VERDICT</li>
+            <li><span>F</span> · SCAN AGAIN</li>
+            <li><span>T</span> · SURFACE / ABYSS</li>
+            <li><span>S</span> · SOUND</li>
+            <li>DRAG · DROP · PASTE</li>
+          </ul>
+
+          <!-- Mobile-only action buttons replacing keyboard shortcuts -->
+          <div id="himawari-mobile-actions" class="himawari-mobile-actions" role="group" aria-label="Scanner actions">
+            <button type="button" class="himawari-action-btn" data-himawari-action="rescan">Scan</button>
+            <button type="button" class="himawari-action-btn" data-himawari-action="replay">Replay</button>
+            <button type="button" class="himawari-action-btn" data-himawari-action="mode">Mode</button>
+            <button type="button" class="himawari-action-btn" data-himawari-action="sound">Sound</button>
+          </div>
+        </footer>
+      </div>
+    </section>
 
     <script type="module" src="/src/main.js"></script>
   </body>
