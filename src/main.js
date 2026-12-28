@@ -30,6 +30,7 @@ const shapeHudSteps = document.getElementById('shape-hud-steps');
 const shapeHudFill = document.getElementById('shape-hud-fill');
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
 
 const storm = new ParticleStorm(document.getElementById('scene-container'));
 initCustomCursor();
@@ -84,6 +85,7 @@ function renderModelCardsAndHud() {
     const id = card.dataset.modelId;
     const idx = Number(card.dataset.shapeIndex);
     card.addEventListener('pointerenter', () => {
+      if (isMobileViewport()) return;
       if (state.currentView === 'selector' && !state.transitioning) {
         state.activeShapeIndex = idx;
         updateShapeHud(idx, idx / (MODELS.length - 1));
@@ -91,6 +93,7 @@ function renderModelCardsAndHud() {
       }
     });
     card.addEventListener('focus', () => {
+      if (isMobileViewport()) return;
       if (state.currentView === 'selector' && !state.transitioning) {
         state.activeShapeIndex = idx;
         updateShapeHud(idx, idx / (MODELS.length - 1));
@@ -133,7 +136,9 @@ function updateShapeHud(activeIndex, normalizedScroll) {
 function handleSelectorScroll() {
   if (state.currentView !== 'selector' || state.transitioning) return;
 
-  const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+  const viewportH =
+    isMobileViewport() && window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const maxScroll = Math.max(1, document.documentElement.scrollHeight - viewportH);
   const scrollProgress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
   const scaled = scrollProgress * (MODELS.length - 1);
   const fromIdx = Math.min(MODELS.length - 2, Math.floor(scaled));
@@ -355,6 +360,13 @@ function bindGlobalControls() {
   brandHomeBtn.addEventListener('click', () => navigateTo('hero'));
   navHeroBtn.addEventListener('click', () => navigateTo('hero'));
   navModelsBtn.addEventListener('click', () => navigateTo('selector'));
+
+  if (isMobileViewport()) {
+    const hint = document.querySelector('.hero-interaction-hint');
+    if (hint) {
+      hint.textContent = 'Touch and drag to scatter particles · Tap anywhere for a shockwave burst';
+    }
+  }
 
   window.addEventListener('scroll', handleSelectorScroll, { passive: true });
 

@@ -93,6 +93,13 @@ export class TelemetryChartManager {
   constructor(canvas) {
     this.canvas = canvas;
     this.chart = null;
+    this.onOrientationResize = () => {
+      if (!window.matchMedia('(max-width: 768px)').matches || !this.chart) return;
+      setTimeout(() => {
+        if (this.chart) this.chart.resize();
+      }, 180);
+    };
+    window.addEventListener('orientationchange', this.onOrientationResize, { passive: true });
   }
 
   render({ rows, metric = 'temperature', result = null, modelId = null }) {
@@ -107,6 +114,7 @@ export class TelemetryChartManager {
     }
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobile = window.matchMedia('(max-width: 768px)').matches;
     const meta = METRIC_META[metric] || METRIC_META.temperature;
     const labels = formatTimestamps(rows.map((r) => r.timestamp));
 
@@ -194,16 +202,16 @@ export class TelemetryChartManager {
           legend: {
             display: datasets.length > 1,
             position: 'top',
-            align: 'end',
+            align: isMobile ? 'start' : 'end',
             labels: {
               color: '#F2F5F7',
               usePointStyle: true,
               pointStyle: 'circle',
               boxWidth: 8,
-              padding: 16,
+              padding: isMobile ? 10 : 16,
               font: {
                 family: "'Space Grotesk', system-ui, sans-serif",
-                size: 12,
+                size: isMobile ? 12 : 12,
                 weight: '500'
               }
             }
@@ -243,13 +251,13 @@ export class TelemetryChartManager {
               drawBorder: false
             },
             ticks: {
-              color: 'rgba(242, 245, 247, 0.58)',
+              color: isMobile ? 'rgba(242, 245, 247, 0.78)' : 'rgba(242, 245, 247, 0.58)',
               maxRotation: 0,
               autoSkip: true,
-              maxTicksLimit: 7,
+              maxTicksLimit: isMobile ? (window.innerWidth <= 430 ? 4 : 5) : 7,
               font: {
                 family: "'Space Grotesk', system-ui, sans-serif",
-                size: 11
+                size: isMobile ? 12 : 11
               }
             }
           },
@@ -259,10 +267,11 @@ export class TelemetryChartManager {
               drawBorder: false
             },
             ticks: {
-              color: 'rgba(242, 245, 247, 0.68)',
+              color: isMobile ? 'rgba(242, 245, 247, 0.82)' : 'rgba(242, 245, 247, 0.68)',
+              maxTicksLimit: isMobile ? 5 : undefined,
               font: {
                 family: "'Space Grotesk', system-ui, sans-serif",
-                size: 11
+                size: isMobile ? 12 : 11
               },
               callback: (val) => `${val}${meta.unit === '%' ? '%' : ''}`
             }

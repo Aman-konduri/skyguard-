@@ -4,9 +4,10 @@ export function initCustomCursor() {
   if (!ring || !dot) return () => {};
 
   const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  const isMobileViewport = window.matchMedia('(max-width: 768px)').matches;
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  if (isCoarsePointer || reducedMotionQuery.matches) {
+  if (isCoarsePointer || isMobileViewport || reducedMotionQuery.matches) {
     ring.style.display = 'none';
     dot.style.display = 'none';
     return () => {};

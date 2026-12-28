@@ -206,8 +206,12 @@ const SHOCKWAVE_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+function isMobileViewport() {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+}
+
 function detectMobileOrWeak() {
-  const narrow = window.innerWidth < 768;
+  const narrow = isMobileViewport();
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
   const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
@@ -284,11 +288,14 @@ export class ParticleStorm {
       return;
     }
 
-    const maxDpr = this.isMobileOrWeak ? 1.15 : 1.5;
+    const maxDpr = isMobileViewport() ? 1.0 : this.isMobileOrWeak ? 1.15 : 1.5;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
     this.renderer.setClearColor(0x05070a, 1);
+
+    this.lastTouchTime = 0;
+    this.orientationTimers = [];
 
     this.container.appendChild(this.renderer.domElement);
 
@@ -369,7 +376,7 @@ export class ParticleStorm {
       uColorBlue: { value: new THREE.Color('#2E9BFF') },
       uFaultMix: { value: 0.0 },
       uBlueMix: { value: 0.0 },
-      uOpacityScale: { value: 0.82 }
+      uOpacityScale: { value: this.getEffectiveOpacity(0.82) }
     };
 
     const material = new THREE.ShaderMaterial({
@@ -418,6 +425,11 @@ export class ParticleStorm {
     return 0.0;
   }
 
+  getEffectiveOpacity(desktopOpacity) {
+    if (!isMobileViewport()) return desktopOpacity;
+    return desktopOpacity <= 0.5 ? 0.28 : Math.min(desktopOpacity * 0.55, 0.44);
+  }
+
   /**
    * Intro: scattered particles fly together to form "SkyGuard AI"
    */
@@ -430,7 +442,7 @@ export class ParticleStorm {
     this.uploadAttribute('aPosTo', this.shapes.title);
     this.uniforms.uSpinMode.value = 0.0;
     this.uniforms.uBreakAmount.value = 0.35;
-    this.uniforms.uOpacityScale.value = 0.78;
+    this.uniforms.uOpacityScale.value = this.getEffectiveOpacity(0.78);
     this.setFaultState('neutral');
 
     if (this.reducedMotion) {
@@ -509,7 +521,7 @@ export class ParticleStorm {
     this.uniforms.uMorphProgress.value = clamped;
     this.uniforms.uBreakAmount.value = this.reducedMotion ? 0.08 : 0.95;
     this.uniforms.uSpinMode.value = this.getSpinModeForShape(this.activeShapeKey);
-    this.uniforms.uOpacityScale.value = 0.78;
+    this.uniforms.uOpacityScale.value = this.getEffectiveOpacity(0.78);
   }
 
   /**
@@ -579,7 +591,7 @@ export class ParticleStorm {
     }, 0.54);
 
     tl.to(this.uniforms.uOpacityScale, {
-      value: 0.42,
+      value: this.getEffectiveOpacity(0.42),
       duration: 0.5,
       ease: 'power2.out'
     }, 0.54);
@@ -608,7 +620,7 @@ export class ParticleStorm {
   setReadabilityOpacity(value, duration = 0.5) {
     if (!this.uniforms) return;
     gsap.to(this.uniforms.uOpacityScale, {
-      value,
+      value: this.getEffectiveOpacity(value),
       duration: this.reducedMotion ? 0.01 : duration,
       ease: 'power2.out'
     });
@@ -656,8 +668,11 @@ export class ParticleStorm {
    * Project screen coordinates onto the z = 0 plane in world space
    */
   screenToWorld(clientX, clientY) {
-    const ndcX = (clientX / window.innerWidth) * 2 - 1;
-    const ndcY = -(clientY / window.innerHeight) * 2 + 1;
+    const mobile = isMobileViewport();
+    const w = (mobile && window.visualViewport ? window.visualViewport.width : window.innerWidth) || 1280;
+    const h = (mobile && window.visualViewport ? window.visualViewport.height : window.innerHeight) || 720;
+    const ndcX = (clientX / w) * 2 - 1;
+    const ndcY = -(clientY / h) * 2 + 1;
     const vec = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(this.camera);
     const dir = vec.sub(this.camera.position).normalize();
     const distance = -this.camera.position.z / (dir.z || -1);
@@ -703,6 +718,7 @@ export class ParticleStorm {
 
   bindEvents() {
     this.onPointerMove = (event) => {
+      if (isMobileViewport() && event.pointerType === 'touch') return;
       this.pointerInside = true;
       const nx = (event.clientX / window.innerWidth) * 2 - 1;
       const ny = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -722,22 +738,75 @@ export class ParticleStorm {
     };
 
     this.onPointerDown = (event) => {
+      if (isMobileViewport() && (event.pointerType === 'touch' || performance.now() - this.lastTouchTime < 400)) {
+        return;
+      }
       this.triggerClickExplosion(event.clientX, event.clientY);
+    };
+
+    // Mobile-only passive touch scattering & tap shockwave (preserves native page scrolling)
+    this.onTouchStart = (event) => {
+      if (!isMobileViewport()) return;
+      const touch = event.touches && event.touches[0];
+      if (!touch) return;
+      this.lastTouchTime = performance.now();
+      this.pointerInside = true;
+      const nx = (touch.clientX / window.innerWidth) * 2 - 1;
+      const ny = -(touch.clientY / window.innerHeight) * 2 + 1;
+      this.mouseNdc.set(nx, ny);
+      const worldPos = this.screenToWorld(touch.clientX, touch.clientY);
+      this.mouseWorldTarget.copy(worldPos);
+      this.mouseWorldCurrent.copy(worldPos);
+      this.cursorActive = 1.0;
+      this.triggerClickExplosion(touch.clientX, touch.clientY);
+    };
+
+    this.onTouchMove = (event) => {
+      if (!isMobileViewport()) return;
+      const touch = event.touches && event.touches[0];
+      if (!touch) return;
+      this.pointerInside = true;
+      const nx = (touch.clientX / window.innerWidth) * 2 - 1;
+      const ny = -(touch.clientY / window.innerHeight) * 2 + 1;
+      this.mouseNdc.set(nx, ny);
+      const worldPos = this.screenToWorld(touch.clientX, touch.clientY);
+      this.mouseVel.set(
+        THREE.MathUtils.clamp(worldPos.x - this.mouseWorldTarget.x, -2.5, 2.5),
+        THREE.MathUtils.clamp(worldPos.y - this.mouseWorldTarget.y, -2.5, 2.5)
+      );
+      this.mouseWorldTarget.copy(worldPos);
+      this.cursorActive = 1.0;
+    };
+
+    this.onTouchEnd = () => {
+      if (!isMobileViewport()) return;
+      this.pointerInside = false;
     };
 
     this.onResize = () => {
       if (!this.renderer || !this.camera) return;
-      const width = window.innerWidth || 1280;
-      const height = window.innerHeight || 720;
+      const mobile = isMobileViewport();
+      const width = (mobile && window.visualViewport ? Math.round(window.visualViewport.width) : window.innerWidth) || 1280;
+      const height = (mobile && window.visualViewport ? Math.round(window.visualViewport.height) : window.innerHeight) || 720;
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
-      const maxDpr = this.isMobileOrWeak ? 1.15 : 1.5;
+      const maxDpr = mobile ? 1.0 : this.isMobileOrWeak ? 1.15 : 1.5;
       this.pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.renderer.setSize(width, height);
       if (this.uniforms) {
         this.uniforms.uPixelRatio.value = this.pixelRatio;
       }
+    };
+
+    this.onOrientationChange = () => {
+      if (!isMobileViewport()) return;
+      this.onResize();
+      this.orientationTimers.forEach((id) => clearTimeout(id));
+      this.orientationTimers = [
+        setTimeout(() => this.onResize(), 120),
+        setTimeout(() => this.onResize(), 350)
+      ];
     };
 
     this.onVisibilityChange = () => {
@@ -764,7 +833,15 @@ export class ParticleStorm {
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
     document.addEventListener('mouseleave', this.onPointerLeave);
     window.addEventListener('pointerdown', this.onPointerDown, { passive: true });
+    window.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    window.addEventListener('touchmove', this.onTouchMove, { passive: true });
+    window.addEventListener('touchend', this.onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
     window.addEventListener('resize', this.onResize, { passive: true });
+    window.addEventListener('orientationchange', this.onOrientationChange, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this.onResize, { passive: true });
+    }
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     if (this.motionQuery.addEventListener) {
       this.motionQuery.addEventListener('change', this.onMotionChange);
@@ -844,10 +921,21 @@ export class ParticleStorm {
   destroy() {
     this.isDestroyed = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
+    if (this.orientationTimers) {
+      this.orientationTimers.forEach((id) => clearTimeout(id));
+    }
     window.removeEventListener('pointermove', this.onPointerMove);
     document.removeEventListener('mouseleave', this.onPointerLeave);
     window.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('touchstart', this.onTouchStart);
+    window.removeEventListener('touchmove', this.onTouchMove);
+    window.removeEventListener('touchend', this.onTouchEnd);
+    window.removeEventListener('touchcancel', this.onTouchEnd);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', this.onResize);
+    }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.motionQuery.removeEventListener) {
       this.motionQuery.removeEventListener('change', this.onMotionChange);

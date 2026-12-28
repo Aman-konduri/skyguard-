@@ -6,6 +6,9 @@ const isReducedMotion = () =>
 const isCoarsePointer = () =>
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
+const isMobileViewport = () =>
+  typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+
 /**
  * Splits a heading into accessible word/letter spans and reveals letters sequentially.
  */
@@ -50,10 +53,37 @@ export function revealHeadingLetters(element, { delay = 0, stagger = 0.026 } = {
 }
 
 /**
- * Attaches smooth magnetic pull + elastic snapback to buttons on fine-pointer desktops.
+ * Attaches smooth magnetic pull + elastic snapback to buttons on fine-pointer desktops,
+ * and replaces hover with tactile tap feedback on mobile (<= 768px).
  */
 export function bindMagneticButtons(root = document) {
-  if (isCoarsePointer() || isReducedMotion()) return;
+  if (isReducedMotion()) return;
+
+  if (isMobileViewport()) {
+    const tapTargets = root.querySelectorAll('.btn, .sample-pill, .shape-step-btn, .model-card, .metric-tab');
+    tapTargets.forEach((el) => {
+      if (el.dataset.tapBound === 'true') return;
+      el.dataset.tapBound = 'true';
+
+      const press = () => {
+        if (el.disabled) return;
+        el.classList.add('is-tapped');
+        gsap.to(el, { scale: 0.97, duration: 0.12, ease: 'power2.out', overwrite: 'auto' });
+      };
+
+      const release = () => {
+        el.classList.remove('is-tapped');
+        gsap.to(el, { scale: 1, duration: 0.35, ease: 'elastic.out(1, 0.5)', overwrite: 'auto', clearProps: 'transform' });
+      };
+
+      el.addEventListener('touchstart', press, { passive: true });
+      el.addEventListener('touchend', release, { passive: true });
+      el.addEventListener('touchcancel', release, { passive: true });
+    });
+    return;
+  }
+
+  if (isCoarsePointer()) return;
 
   const buttons = root.querySelectorAll('.btn, .sample-pill, .shape-step-btn');
   buttons.forEach((btn) => {
