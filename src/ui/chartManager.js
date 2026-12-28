@@ -46,6 +46,49 @@ function formatTimestamps(timestamps) {
   });
 }
 
+function buildProgressiveLineAnimation(pointCount, reducedMotion) {
+  if (reducedMotion || pointCount < 2) {
+    return false;
+  }
+
+  const totalDuration = 880;
+  const delayBetweenPoints = totalDuration / pointCount;
+
+  const previousY = (ctx) => {
+    if (ctx.index === 0) {
+      return ctx.chart.scales.y.getPixelForValue(100);
+    }
+    const meta = ctx.chart.getDatasetMeta(ctx.datasetIndex);
+    const prev = meta && meta.data && meta.data[ctx.index - 1];
+    return prev ? prev.getProps(['y'], true).y : ctx.chart.scales.y.getPixelForValue(0);
+  };
+
+  return {
+    x: {
+      type: 'number',
+      easing: 'linear',
+      duration: delayBetweenPoints,
+      from: NaN,
+      delay(ctx) {
+        if (ctx.type !== 'data' || ctx.xStarted) return 0;
+        ctx.xStarted = true;
+        return ctx.index * delayBetweenPoints;
+      }
+    },
+    y: {
+      type: 'number',
+      easing: 'linear',
+      duration: delayBetweenPoints,
+      from: previousY,
+      delay(ctx) {
+        if (ctx.type !== 'data' || ctx.yStarted) return 0;
+        ctx.yStarted = true;
+        return ctx.index * delayBetweenPoints;
+      }
+    }
+  };
+}
+
 export class TelemetryChartManager {
   constructor(canvas) {
     this.canvas = canvas;
@@ -130,6 +173,8 @@ export class TelemetryChartManager {
       });
     }
 
+    const progressiveAnim = buildProgressiveLineAnimation(labels.length, reducedMotion);
+
     this.chart = new Chart(ctx, {
       type: 'line',
       data: {
@@ -139,7 +184,8 @@ export class TelemetryChartManager {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: reducedMotion ? false : { duration: 420, easing: 'easeOutQuart' },
+        animation: reducedMotion ? false : undefined,
+        animations: progressiveAnim || undefined,
         interaction: {
           mode: 'index',
           intersect: false

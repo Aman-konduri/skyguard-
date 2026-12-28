@@ -12,6 +12,7 @@ export const MODELS = [
   {
     id: 'cyclone',
     code: 'MODEL 01',
+    shapeLabel: 'Cyclone Spiral',
     name: 'Cyclone & Severe Weather',
     shortName: 'Cyclone Detection',
     tagline: 'Separates genuine barometric storm cores from isolated sensor glitches.',
@@ -30,6 +31,7 @@ export const MODELS = [
   {
     id: 'fault',
     code: 'MODEL 02',
+    shapeLabel: 'Warning Triangle',
     name: 'Fault & Anomaly',
     shortName: 'Fault Diagnostics',
     tagline: 'Pinpoints electrical spikes, frozen probes, and telemetry dropouts.',
@@ -48,6 +50,7 @@ export const MODELS = [
   {
     id: 'degradation',
     code: 'MODEL 03',
+    shapeLabel: 'Sensor Chip',
     name: 'Sensor Degradation',
     shortName: 'Health & Drift',
     tagline: 'Forecasts calibration drift and remaining days until maintenance.',
@@ -66,6 +69,7 @@ export const MODELS = [
   {
     id: 'imputation',
     code: 'MODEL 04',
+    shapeLabel: 'Repair Helix',
     name: 'Data Imputation',
     shortName: 'Signal Recovery',
     tagline: 'Reconstructs corrupted spikes, flatlines, and calibration bias.',

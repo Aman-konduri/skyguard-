@@ -19,7 +19,7 @@
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
 
-    <!-- Full-screen Three.js particle storm background -->
+    <!-- Full-screen GPU Three.js particle storm -->
     <div id="scene-container" class="scene-container" aria-hidden="true"></div>
     <div class="atmosphere-vignette" aria-hidden="true"></div>
 
@@ -34,7 +34,7 @@
         <div class="loader-bar-track" aria-hidden="true">
           <div class="loader-bar-fill" id="loader-bar-fill"></div>
         </div>
-        <div class="loader-meta">CALIBRATING TELEMETRY FIELD · T · P · RH</div>
+        <div class="loader-meta">INITIALIZING GPU PARTICLE FIELD · T · P · RH</div>
       </div>
     </div>
 
@@ -63,28 +63,34 @@
         aria-labelledby="hero-title"
       >
         <div class="hero-content">
-          <p class="eyebrow">
-            <span class="eyebrow-dot" aria-hidden="true"></span>
-            AUTOMATIC WEATHER STATION INTELLIGENCE · °C · hPa · % RH
-          </p>
-          <h1 id="hero-title" class="hero-title">SkyGuard AI</h1>
-          <p class="hero-tagline">
-            Anomaly detection for Automatic Weather Stations using only temperature, pressure, and relative humidity.
-          </p>
-          <div class="hero-actions">
-            <button type="button" id="explore-models-btn" class="btn btn-primary btn-lg">
-              <span>Explore models</span>
-              <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path
-                  d="M4.5 10H15.5M15.5 10L10.75 5.25M15.5 10L10.75 14.75"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
+          <div class="hero-readability-scrim">
+            <p class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              AUTOMATIC WEATHER STATION INTELLIGENCE · °C · hPa · % RH
+            </p>
+            <h1 id="hero-title" class="hero-title">SkyGuard AI</h1>
+            <p class="hero-tagline">
+              Anomaly detection for Automatic Weather Stations using only temperature, pressure, and relative humidity.
+            </p>
+            <div class="hero-actions">
+              <button type="button" id="explore-models-btn" class="btn btn-primary btn-lg">
+                <span>Explore models</span>
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4.5 10H15.5M15.5 10L10.75 5.25M15.5 10L10.75 14.75"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+            <p class="hero-interaction-hint">
+              Move cursor to scatter particles · Click or tap anywhere for a shockwave burst
+            </p>
           </div>
+
           <div class="hero-telemetry-strip" aria-label="Supported sensor channels">
             <div class="telemetry-chip">
               <span class="telemetry-label">CHANNEL 01</span>
@@ -102,7 +108,7 @@
         </div>
       </section>
 
-      <!-- 2. MODEL SELECTOR VIEW -->
+      <!-- 2. MODEL SELECTOR VIEW (Scroll-driven particle morph across 4 shapes) -->
       <section
         id="view-selector"
         class="view view-selector"
@@ -112,18 +118,28 @@
         <div class="selector-shell">
           <div class="selector-header">
             <div>
-              <p class="eyebrow">DIAGNOSTIC SUITE · 4 MODELS</p>
+              <p class="eyebrow">DIAGNOSTIC SUITE · SCROLL TO MORPH PARTICLE FORMATIONS</p>
               <h2 id="selector-title" class="section-title">Select an Intelligence Model</h2>
             </div>
             <p class="selector-hint">
-              Choose a model to lock onto its telemetry cluster and evaluate weather station series.
+              Scroll to break particles apart and reassemble each model formation, or click a card to fly into its diagnostics.
             </p>
           </div>
 
-          <div id="model-cards-grid" class="model-cards-grid" role="list">
+          <div id="model-cards-grid" class="model-cards-scroll-track" role="list">
             <!-- Dynamically rendered from src/config/models.js -->
           </div>
         </div>
+
+        <!-- Floating Scroll Morph HUD -->
+        <aside id="shape-morph-hud" class="shape-morph-hud" aria-label="Particle shape formations">
+          <div class="shape-hud-steps" id="shape-hud-steps">
+            <!-- Rendered from src/config/models.js -->
+          </div>
+          <div class="shape-hud-bar" aria-hidden="true">
+            <div class="shape-hud-fill" id="shape-hud-fill"></div>
+          </div>
+        </aside>
       </section>
 
       <!-- 3. MODEL DETAIL VIEW -->
@@ -149,6 +165,7 @@
             </button>
 
             <div class="detail-badges">
+              <span class="badge badge-state" id="particle-state-badge">FIELD · NOMINAL</span>
               <span class="badge badge-demo" id="detail-mode-badge">Demo</span>
               <span class="badge badge-index" id="detail-model-code">MODEL 01</span>
             </div>

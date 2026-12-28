@@ -1,6 +1,7 @@
 import { SAMPLES, getSampleById } from '../data/samples.js';
 import { parseAndValidateCsv, rowsToCsv } from '../data/csvParser.js';
 import { TelemetryChartManager } from './chartManager.js';
+import { revealHeadingLetters, bindMagneticButtons, animateCountUp } from './motion.js';
 
 function escapeHtml(str) {
   return String(str)
@@ -19,10 +20,12 @@ function summarizeChannel(rows, key) {
   return `${min.toFixed(1)} – ${max.toFixed(1)}`;
 }
 
+const FAULT_SAMPLES = new Set(['spike', 'frozen', 'drift']);
+
 export class DetailViewController {
-  constructor({ onBack, onAlertStateChange }) {
+  constructor({ onBack, onParticleStateChange }) {
     this.onBack = onBack;
-    this.onAlertStateChange = onAlertStateChange;
+    this.onParticleStateChange = onParticleStateChange;
 
     this.activeModel = null;
     this.activeRows = [];
@@ -35,6 +38,7 @@ export class DetailViewController {
     this.els = {
       backBtn: document.getElementById('detail-back-btn'),
       modelCode: document.getElementById('detail-model-code'),
+      stateBadge: document.getElementById('particle-state-badge'),
       title: document.getElementById('detail-title'),
       description: document.getElementById('detail-description'),
       sampleButtons: document.getElementById('sample-buttons'),
@@ -72,6 +76,7 @@ export class DetailViewController {
         </button>
       `
     ).join('');
+    bindMagneticButtons(this.els.sampleButtons);
   }
 
   bindEvents() {
@@ -85,7 +90,6 @@ export class DetailViewController {
       this.loadSample(btn.dataset.sampleId);
     });
 
-    // Dropzone click + keyboard accessibility
     this.els.dropzone.addEventListener('click', () => {
       this.els.fileInput.click();
     });
@@ -120,7 +124,6 @@ export class DetailViewController {
       if (file) {
         this.handleFileUpload(file);
       }
-      // Allow re-uploading the same file name after editing
       event.target.value = '';
     });
 
@@ -149,15 +152,30 @@ export class DetailViewController {
     });
   }
 
+  setParticleState(mode, label) {
+    if (this.els.stateBadge) {
+      this.els.stateBadge.textContent = label;
+      this.els.stateBadge.className = `badge badge-state is-${mode}`;
+    }
+    if (this.onParticleStateChange) {
+      this.onParticleStateChange(mode);
+    }
+  }
+
   openModel(modelConfig) {
     this.activeModel = modelConfig;
     this.els.modelCode.textContent = modelConfig.code;
+    this.els.title.dataset.originalText = modelConfig.name;
     this.els.title.textContent = modelConfig.name;
     this.els.description.textContent = modelConfig.description;
 
     this.setActiveMetric(modelConfig.defaultMetric || 'temperature', false);
     this.loadSample(modelConfig.defaultSample || 'normal');
     this.clearFeedback();
+  }
+
+  animateHeadingIn() {
+    revealHeadingLetters(this.els.title, { delay: 0.08, stagger: 0.022 });
   }
 
   loadSample(sampleId) {
@@ -170,6 +188,16 @@ export class DetailViewController {
     this.updateSampleButtonStates(sample.id);
     this.clearFeedback();
     this.renderDatasetSummary(sample.summary);
+
+    // Injected fault samples immediately turn particles red & jitter; normal day settles calmly
+    if (FAULT_SAMPLES.has(sample.id)) {
+      this.setParticleState('fault', 'FAULT INJECTED · JITTER');
+    } else if (sample.id === 'cyclone') {
+      this.setParticleState('fault', 'STORM ALERT · JITTER');
+    } else {
+      this.setParticleState('corrected', 'NOMINAL · SETTLED');
+    }
+
     this.resetResultsPrompt(`Loaded "${sample.label}" (${this.activeRows.length} rows). Click Run to execute Demo inference.`);
     this.updateChartHeaders();
     this.chartManager.render({
@@ -219,8 +247,10 @@ export class DetailViewController {
 
       if (parsed.warnings.length > 0) {
         this.showFeedback('warning', `Loaded "${file.name}" (${parsed.rows.length} rows). Note: ${parsed.warnings.join(' ')}`);
+        this.setParticleState('fault', 'MISSING DATA · JITTER');
       } else {
         this.showFeedback('success', `Validated "${file.name}" — ${parsed.rows.length} telemetry rows ready.`);
+        this.setParticleState('neutral', 'CUSTOM CSV · READY');
       }
 
       this.renderDatasetSummary(`Uploaded CSV file (${parsed.rows.length} valid observations).`);
@@ -329,7 +359,6 @@ export class DetailViewController {
       this.lastResult = result;
       this.els.inferenceTimestamp.textContent = `Demo · ${elapsed} ms`;
 
-      // Auto-focus the most relevant channel on chart when a specific channel is affected
       if (this.activeModel.id === 'imputation' && result.primary_channel) {
         this.setActiveMetric(result.primary_channel, false);
       } else if (
@@ -342,6 +371,8 @@ export class DetailViewController {
       }
 
       this.renderResultCards(this.activeModel.id, result);
+      animateCountUp(this.els.resultsContainer);
+
       this.els.rawJsonOutput.textContent = JSON.stringify(result, null, 2);
       this.els.jsonDrawer.hidden = false;
 
@@ -353,13 +384,28 @@ export class DetailViewController {
         modelId: this.activeModel.id
       });
 
-      if (this.onAlertStateChange) {
-        const isAlert =
-          (this.activeModel.id === 'cyclone' && result.genuine_event) ||
-          (this.activeModel.id === 'fault' && result.alert) ||
-          (this.activeModel.id === 'degradation' && result.health_score < 60) ||
-          (this.activeModel.id === 'imputation' && result.imputed_count > 0);
-        this.onAlertStateChange(isAlert);
+      // After Data Imputation corrects a fault -> particles settle and turn blue!
+      // Active fault / storm alert / severe degradation -> particles turn red and jitter!
+      if (this.activeModel.id === 'imputation') {
+        this.setParticleState(
+          'corrected',
+          result.imputed_count > 0 ? 'CORRECTED · SETTLED BLUE' : 'VERIFIED · SETTLED BLUE'
+        );
+      } else if (this.activeModel.id === 'cyclone') {
+        this.setParticleState(
+          result.genuine_event ? 'fault' : 'corrected',
+          result.genuine_event ? 'CYCLONE ALERT · JITTER' : 'CLEAR · SETTLED BLUE'
+        );
+      } else if (this.activeModel.id === 'fault') {
+        this.setParticleState(
+          result.alert ? 'fault' : 'corrected',
+          result.alert ? `FAULT (${result.root_cause.toUpperCase()}) · JITTER` : 'CLEAR · SETTLED BLUE'
+        );
+      } else if (this.activeModel.id === 'degradation') {
+        this.setParticleState(
+          result.health_score < 60 ? 'fault' : 'corrected',
+          result.health_score < 60 ? 'DEGRADATION · JITTER' : 'HEALTHY · SETTLED BLUE'
+        );
       }
     } catch (err) {
       this.els.resultsContainer.innerHTML = `
@@ -383,7 +429,7 @@ export class DetailViewController {
         <div class="kpi-grid kpi-grid-2">
           <div class="kpi-card ${tone}">
             <span class="kpi-label">Cyclone Probability</span>
-            <strong class="kpi-value">${pct.toFixed(1)}%</strong>
+            <strong class="kpi-value" data-countup="${pct}" data-decimals="1" data-suffix="%">${pct.toFixed(1)}%</strong>
             <span class="kpi-sub">probability: ${result.probability}</span>
           </div>
           <div class="kpi-card ${tone}">
@@ -419,7 +465,7 @@ export class DetailViewController {
           </div>
           <div class="kpi-card">
             <span class="kpi-label">Confidence</span>
-            <strong class="kpi-value">${confPct}%</strong>
+            <strong class="kpi-value" data-countup="${confPct}" data-decimals="0" data-suffix="%">${confPct}%</strong>
             <span class="kpi-sub">score: ${result.confidence}</span>
           </div>
           <div class="kpi-card ${result.root_cause !== 'none' ? 'is-alert' : ''}">
@@ -439,14 +485,14 @@ export class DetailViewController {
         <div class="kpi-grid kpi-grid-2">
           <div class="kpi-card ${tone}">
             <span class="kpi-label">Sensor Health Score</span>
-            <strong class="kpi-value">${result.health_score}<span class="kpi-unit">/100</span></strong>
+            <strong class="kpi-value"><span data-countup="${result.health_score}" data-decimals="0">${result.health_score}</span><span class="kpi-unit">/100</span></strong>
             <div class="health-meter" role="progressbar" aria-valuenow="${result.health_score}" aria-valuemin="0" aria-valuemax="100" aria-label="Sensor health score">
               <div class="health-meter-fill ${tone}" style="width: ${result.health_score}%"></div>
             </div>
           </div>
           <div class="kpi-card ${tone}">
             <span class="kpi-label">Days to Maintenance</span>
-            <strong class="kpi-value">${result.days_to_maintenance}<span class="kpi-unit"> days</span></strong>
+            <strong class="kpi-value"><span data-countup="${result.days_to_maintenance}" data-decimals="0">${result.days_to_maintenance}</span><span class="kpi-unit"> days</span></strong>
             <span class="kpi-sub">Status: ${escapeHtml(result.status)}</span>
           </div>
         </div>
@@ -481,7 +527,7 @@ export class DetailViewController {
         <div class="kpi-grid kpi-grid-3">
           <div class="kpi-card ${result.imputed_count > 0 ? 'is-accent' : 'is-nominal'}">
             <span class="kpi-label">Corrected Readings</span>
-            <strong class="kpi-value">${result.imputed_count}</strong>
+            <strong class="kpi-value" data-countup="${result.imputed_count}" data-decimals="0">${result.imputed_count}</strong>
             <span class="kpi-sub">across T · P · RH</span>
           </div>
           <div class="kpi-card">
@@ -491,7 +537,7 @@ export class DetailViewController {
           </div>
           <div class="kpi-card">
             <span class="kpi-label">Peak Adjustment</span>
-            <strong class="kpi-value">${result.max_correction}<span class="kpi-unit"> ${unit}</span></strong>
+            <strong class="kpi-value"><span data-countup="${result.max_correction}" data-decimals="1">${result.max_correction}</span><span class="kpi-unit"> ${unit}</span></strong>
             <span class="kpi-sub">original vs corrected</span>
           </div>
         </div>

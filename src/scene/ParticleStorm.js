@@ -1,119 +1,263 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
+import {
+  sampleScatterCloud,
+  sampleTitleText,
+  sampleCycloneSpiral,
+  sampleWarningTriangle,
+  sampleSensorChip,
+  sampleRepairHelix
+} from './shapeGenerators.js';
 
-const VERTEX_SHADER = /* glsl */ `
+const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
-  uniform vec2 uMouse;
+  uniform float uMorphProgress;
+  uniform float uBreakAmount;
+  uniform float uFlyBurst;
   uniform float uMotionScale;
-  uniform float uSpread;
+  uniform float uPointSizeScale;
 
-  attribute float aScale;
-  attribute float aSpeed;
-  attribute float aPhase;
-  attribute float aBand;
+  uniform vec3 uMouseWorld;
+  uniform vec2 uMouseVel;
+  uniform float uCursorActive;
 
-  varying float vAlpha;
-  varying float vBand;
+  uniform vec3 uShockOrigin;
+  uniform float uShockProgress;
+  uniform float uShockStrength;
+
+  uniform float uJitter;
+  uniform float uShapeSpin;
+  uniform float uSpinMode;
+
+  attribute vec3 aPosFrom;
+  attribute vec3 aPosTo;
+  attribute vec3 aScatter;
+  attribute float aSeed;
+  attribute float aSize;
+
+  varying float vSeed;
+  varying float vEnergy;
+  varying float vDepth;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+  }
+
+  vec3 rotateY(vec3 v, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+  }
+
+  vec3 rotateZ(vec3 v, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+  }
 
   void main() {
-    vec3 pos = position;
+    // Smooth per-particle staggered morph timing for organic reassembly
+    float stagger = (aSeed - 0.5) * 0.16;
+    float t = clamp((uMorphProgress - stagger) / 0.84, 0.0, 1.0);
+    float smoothT = t * t * (3.0 - 2.0 * t);
 
-    // Swirling cyclonic drift around the Z-depth axis
-    float angle = uTime * aSpeed * 0.22 * uMotionScale + aPhase;
-    float radius = length(pos.xy);
-    float swirl = 0.28 / (0.65 + radius * 0.14);
+    vec3 pos = mix(aPosFrom, aPosTo, smoothT);
 
-    float cosA = cos(angle * swirl);
-    float sinA = sin(angle * swirl);
-    vec2 rotated = vec2(
-      pos.x * cosA - pos.y * sinA,
-      pos.x * sinA + pos.y * cosA
-    );
-    pos.x = rotated.x;
-    pos.y = rotated.y;
+    // Subtle sculpted idle motion per shape (cyclone spin vs helix/3D yaw)
+    if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+      // Cyclone spiral gentle rotation
+      pos = rotateZ(pos, uShapeSpin * 0.65);
+    } else if (uSpinMode >= 1.5) {
+      // Helix / chip / triangle subtle 3D yaw
+      pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.34 + uShapeSpin * 0.22);
+    }
 
-    // Gentle barometric wave oscillation
-    pos.z += sin(uTime * 0.45 * uMotionScale + aPhase * 2.0 + radius * 0.35) * 0.55;
+    // Break-apart scatter curve during scroll or shape transitions
+    float breakWave = sin(smoothT * 3.14159265) * uBreakAmount;
+    vec3 breakDir = normalize(aScatter + vec3(0.001));
+    pos += breakDir * breakWave * (3.2 + aSeed * 5.2);
 
-    // Reactive aerodynamic deflection near mouse projection
-    vec2 mouseWorld = uMouse * uSpread;
-    vec2 delta = pos.xy - mouseWorld;
-    float dist = length(delta);
-    float influence = smoothstep(5.8, 0.0, dist) * uMotionScale;
-    vec2 dir = dist > 0.001 ? normalize(delta) : vec2(0.0, 1.0);
-    vec2 tangent = vec2(-dir.y, dir.x);
-    pos.xy += (dir * 1.15 + tangent * 0.85) * influence;
-    pos.z += influence * 1.4;
+    // Outward radial explosion burst on model selection flythrough
+    if (uFlyBurst > 0.001) {
+      vec3 burstDir = normalize(pos + aScatter * 0.65 + vec3(0.001));
+      pos += burstDir * uFlyBurst * (6.5 + aSeed * 11.5);
+    }
+
+    // Continuous slow idle drift so the screen is never completely still
+    float driftPhase = uTime * (0.48 + aSeed * 0.35) * uMotionScale + aSeed * 6.28318;
+    pos.x += sin(driftPhase) * 0.11;
+    pos.y += cos(driftPhase * 0.85 + 1.1) * 0.11;
+    pos.z += sin(driftPhase * 0.65 + 2.4) * 0.14;
+
+    float energy = breakWave * 0.65 + uFlyBurst * 0.8;
+
+    // Cursor repulsion with elastic spring-back feel
+    if (uCursorActive > 0.001) {
+      vec2 toParticle = pos.xy - uMouseWorld.xy;
+      float dist = length(toParticle);
+      float radius = 3.2;
+      float falloff = smoothstep(radius, 0.0, dist);
+      float springPush = falloff * falloff * uCursorActive;
+      vec2 dir = dist > 0.001 ? normalize(toParticle) : vec2(cos(aSeed * 6.28), sin(aSeed * 6.28));
+      vec2 tangent = vec2(-dir.y, dir.x);
+      pos.xy += (dir * 2.25 + tangent * 0.45 + uMouseVel * 0.85) * springPush;
+      pos.z += springPush * 1.45;
+      energy += springPush * 0.9;
+    }
+
+    // Click / tap explosion burst with expanding shockwave front
+    if (uShockStrength > 0.001) {
+      vec3 delta = pos - uShockOrigin;
+      float dist = length(delta.xy);
+      float waveRadius = uShockProgress * 12.5;
+      float band = exp(-pow((dist - waveRadius) / 1.45, 2.0));
+      float coreBlast = smoothstep(2.6, 0.0, dist) * (1.0 - uShockProgress);
+      float shockForce = (band * 1.35 + coreBlast * 1.1) * uShockStrength;
+      vec2 radialDir = dist > 0.001 ? normalize(delta.xy) : vec2(cos(aSeed * 6.28), sin(aSeed * 6.28));
+      pos.xy += radialDir * shockForce * (2.6 + aSeed * 1.6);
+      pos.z += shockForce * (1.5 + (aSeed - 0.5) * 2.2);
+      energy += shockForce * 1.25;
+    }
+
+    // Injected fault high-frequency jitter
+    if (uJitter > 0.001) {
+      float tTick = floor(uTime * 34.0);
+      vec3 jitterVec = vec3(
+        hash11(aSeed * 91.7 + tTick * 0.37) - 0.5,
+        hash11(aSeed * 53.3 + tTick * 0.71) - 0.5,
+        hash11(aSeed * 27.9 + tTick * 0.53) - 0.5
+      );
+      pos += jitterVec * uJitter * 0.55;
+      energy += uJitter * 0.5;
+    }
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float depthScale = 24.0 / max(-mvPosition.z, 2.5);
-    gl_PointSize = clamp(aScale * depthScale * uPixelRatio, 1.2, 26.0);
+    float depth = max(-mvPosition.z, 1.4);
+    float perspectiveSize = (18.5 / depth) * aSize * uPointSizeScale * uPixelRatio;
+    gl_PointSize = clamp(perspectiveSize * (1.0 + min(energy, 1.2) * 0.28), 1.1, 14.0);
 
-    float depthFade = smoothstep(-34.0, -4.0, mvPosition.z);
-    vAlpha = depthFade * (0.32 + 0.55 * (1.0 - aBand * 0.45) + influence * 0.3);
-    vBand = aBand;
+    vSeed = aSeed;
+    vEnergy = clamp(energy, 0.0, 1.6);
+    vDepth = smoothstep(32.0, 2.0, depth);
   }
 `;
 
-const FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uPrimaryColor;
-  uniform vec3 uSecondaryColor;
-  uniform vec3 uAlertColor;
-  uniform float uAlertMix;
+const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColorCyan;
+  uniform vec3 uColorIce;
+  uniform vec3 uColorFault;
+  uniform vec3 uColorBlue;
+  uniform float uFaultMix;
+  uniform float uBlueMix;
+  uniform float uOpacityScale;
 
-  varying float vAlpha;
-  varying float vBand;
+  varying float vSeed;
+  varying float vEnergy;
+  varying float vDepth;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
     float d = length(uv);
     if (d > 0.5) discard;
 
-    float core = smoothstep(0.5, 0.04, d);
-    float glow = pow(core, 1.9);
+    float core = smoothstep(0.5, 0.05, d);
+    float glow = pow(core, 1.75);
 
-    vec3 baseColor = mix(uPrimaryColor, uSecondaryColor, vBand);
-    vec3 finalColor = mix(baseColor, uAlertColor, uAlertMix * (0.45 + 0.55 * vBand));
+    vec3 baseColor = mix(uColorCyan, uColorIce, vSeed * 0.52);
+    vec3 blueColor = mix(uColorBlue, uColorCyan, vSeed * 0.55);
+    vec3 color = mix(baseColor, blueColor, uBlueMix);
+    color = mix(color, uColorFault, uFaultMix);
 
-    gl_FragColor = vec4(finalColor, glow * vAlpha);
+    // Subtle energetic highlight when scattered or shocked
+    color = mix(color, vec3(1.0), min(vEnergy * 0.24, 0.38));
+
+    float alpha = glow * (0.28 + vDepth * 0.44 + min(vEnergy, 1.0) * 0.24) * uOpacityScale;
+    gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.92));
   }
 `;
 
-function detectWeakDevice() {
+const SHOCKWAVE_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SHOCKWAVE_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uOpacity;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 centered = vUv - vec2(0.5);
+    float r = length(centered) * 2.0;
+    float ring = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
+    float innerHalo = smoothstep(0.45, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r)) * 0.35;
+    float alpha = (ring + innerHalo) * uOpacity;
+    if (alpha < 0.005) discard;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
+
+function detectMobileOrWeak() {
+  const narrow = window.innerWidth < 768;
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
-  const narrowScreen = window.innerWidth < 768;
-  return lowCores || lowMemory || narrowScreen;
+  const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+  return narrow || coarse || lowCores || lowMem;
 }
 
 export class ParticleStorm {
-  constructor(container, modelsConfig) {
+  constructor(container) {
     this.container = container;
-    this.modelsConfig = modelsConfig;
-    this.isWeakDevice = detectWeakDevice();
+    this.isMobileOrWeak = detectMobileOrWeak();
     this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.reducedMotion = this.motionQuery.matches;
 
-    this.mouseTarget = new THREE.Vector2(0, 0);
-    this.mouseCurrent = new THREE.Vector2(0, 0);
-    this.lookTarget = new THREE.Vector3(0, 0, -2);
-    this.baseCameraPos = new THREE.Vector3(0, 0.2, 16.5);
-    this.currentCameraAnchor = this.baseCameraPos.clone();
+    // 40,000 particles on desktop, 8,000 on mobile/weak devices
+    this.maxCount = this.isMobileOrWeak ? 8000 : 40000;
+    this.minCount = this.isMobileOrWeak ? 2500 : 8000;
+    this.activeCount = this.maxCount;
 
-    this.beacons = new Map();
-    this.hoveredModelId = null;
-    this.activeModelId = null;
-    this.rafId = null;
-    this.isDestroyed = false;
+    this.shapes = {};
+    this.currentFromKey = 'scatter';
+    this.currentToKey = 'title';
+    this.activeShapeKey = 'title';
+
+    this.cameraAnchor = new THREE.Vector3(0, 0, 14.5);
+    this.lookTarget = new THREE.Vector3(0, 0, 0);
+
+    // Cursor spring state in world space
+    this.mouseNdc = new THREE.Vector2(99, 99);
+    this.mouseWorldTarget = new THREE.Vector3(99, 99, 0);
+    this.mouseWorldCurrent = new THREE.Vector3(99, 99, 0);
+    this.mouseVel = new THREE.Vector2(0, 0);
+    this.cursorActive = 0;
+    this.pointerInside = false;
+
+    // FPS adaptive governor
+    this.fpsFrames = 0;
+    this.fpsWindowStart = performance.now();
+    this.lowFpsStreak = 0;
+
     this.clock = new THREE.Clock();
     this.elapsedTime = 0;
+    this.shapeSpin = 0;
+    this.rafId = null;
+    this.isDestroyed = false;
 
+    this.morphTween = null;
     this.cameraTween = null;
     this.lookTween = null;
-    this.alertMixTween = null;
+    this.shockTween = null;
+    this.faultTween = null;
 
     this.init();
   }
@@ -122,27 +266,25 @@ export class ParticleStorm {
     if (!this.container) return;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x05070a, 0.022);
-
     const width = window.innerWidth || 1280;
     const height = window.innerHeight || 720;
 
-    this.camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 100);
-    this.camera.position.copy(this.baseCameraPos);
+    this.camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
+    this.camera.position.copy(this.cameraAnchor);
     this.camera.lookAt(this.lookTarget);
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: !this.isWeakDevice,
+        antialias: false,
         alpha: true,
-        powerPreference: this.isWeakDevice ? 'low-power' : 'high-performance'
+        powerPreference: this.isMobileOrWeak ? 'low-power' : 'high-performance'
       });
     } catch {
       this.renderer = null;
       return;
     }
 
-    const maxDpr = this.isWeakDevice ? 1 : 1.75;
+    const maxDpr = this.isMobileOrWeak ? 1.15 : 1.5;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
@@ -150,205 +292,437 @@ export class ParticleStorm {
 
     this.container.appendChild(this.renderer.domElement);
 
-    this.buildParticles();
-    this.buildModelBeacons();
+    this.buildShapes();
+    this.buildParticleSystem();
+    this.buildShockwaveRing();
     this.bindEvents();
     this.animate();
+
+    // Refresh title typography once Space Grotesk finishes loading
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (this.isDestroyed || !this.geometry) return;
+        this.shapes.title = sampleTitleText(this.maxCount, 'SkyGuard AI');
+        if (this.currentToKey === 'title') {
+          this.uploadAttribute('aPosTo', this.shapes.title);
+        }
+      });
+    }
   }
 
-  buildParticles() {
-    const count = this.reducedMotion ? 700 : this.isWeakDevice ? 950 : 3200;
-    const positions = new Float32Array(count * 3);
-    const scales = new Float32Array(count);
-    const speeds = new Float32Array(count);
-    const phases = new Float32Array(count);
-    const bands = new Float32Array(count);
+  buildShapes() {
+    const n = this.maxCount;
+    this.shapes = {
+      scatter: sampleScatterCloud(n),
+      title: sampleTitleText(n, 'SkyGuard AI'),
+      cyclone: sampleCycloneSpiral(n),
+      fault: sampleWarningTriangle(n),
+      degradation: sampleSensorChip(n),
+      imputation: sampleRepairHelix(n)
+    };
+  }
 
-    for (let i = 0; i < count; i += 1) {
-      const i3 = i * 3;
-      const isVortex = i < count * 0.65;
+  buildParticleSystem() {
+    const n = this.maxCount;
+    const seeds = new Float32Array(n);
+    const sizes = new Float32Array(n);
 
-      if (isVortex) {
-        const arm = i % 3;
-        const radius = 1.6 + Math.pow(Math.random(), 0.72) * 15.5;
-        const angle = (arm * Math.PI * 2) / 3 + radius * 0.34 + (Math.random() - 0.5) * 1.1;
-        positions[i3] = Math.cos(angle) * radius;
-        positions[i3 + 1] = Math.sin(angle) * radius * 0.72;
-        positions[i3 + 2] = (Math.random() - 0.5) * 14 - 4.5;
-        bands[i] = Math.min(1, radius / 16.5);
-      } else {
-        positions[i3] = (Math.random() - 0.5) * 34;
-        positions[i3 + 1] = (Math.random() - 0.5) * 22;
-        positions[i3 + 2] = (Math.random() - 0.5) * 22 - 5;
-        bands[i] = 0.65 + Math.random() * 0.35;
-      }
-
-      scales[i] = 0.65 + Math.random() * 2.1;
-      speeds[i] = 0.35 + Math.random() * 0.9;
-      phases[i] = Math.random() * Math.PI * 2;
+    for (let i = 0; i < n; i += 1) {
+      seeds[i] = Math.random();
+      sizes[i] = this.isMobileOrWeak ? 1.15 + Math.random() * 1.1 : 0.72 + Math.random() * 0.95;
     }
 
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
-    geometry.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
-    geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
-    geometry.setAttribute('aBand', new THREE.BufferAttribute(bands, 1));
+    this.geometry = new THREE.BufferGeometry();
+    // Base position attribute required by Three.js frustum culling; real positions come from aPosFrom/aPosTo
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.shapes.title), 3));
+    this.geometry.setAttribute('aPosFrom', new THREE.BufferAttribute(new Float32Array(this.shapes.scatter), 3));
+    this.geometry.setAttribute('aPosTo', new THREE.BufferAttribute(new Float32Array(this.shapes.title), 3));
+    this.geometry.setAttribute('aScatter', new THREE.BufferAttribute(new Float32Array(this.shapes.scatter), 3));
+    this.geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    this.geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    this.geometry.setDrawRange(0, this.activeCount);
 
     this.uniforms = {
       uTime: { value: 0 },
       uPixelRatio: { value: this.pixelRatio },
-      uMouse: { value: new THREE.Vector2(0, 0) },
+      uMorphProgress: { value: this.reducedMotion ? 1.0 : 0.0 },
+      uBreakAmount: { value: 0.45 },
+      uFlyBurst: { value: 0.0 },
       uMotionScale: { value: this.reducedMotion ? 0.08 : 1.0 },
-      uSpread: { value: 11.5 },
-      uPrimaryColor: { value: new THREE.Color('#5CE1FF') },
-      uSecondaryColor: { value: new THREE.Color('#8BA8C7') },
-      uAlertColor: { value: new THREE.Color('#FF6B5C') },
-      uAlertMix: { value: 0.06 }
+      uPointSizeScale: { value: this.isMobileOrWeak ? 1.25 : 1.0 },
+
+      uMouseWorld: { value: new THREE.Vector3(99, 99, 0) },
+      uMouseVel: { value: new THREE.Vector2(0, 0) },
+      uCursorActive: { value: 0.0 },
+
+      uShockOrigin: { value: new THREE.Vector3(0, 0, 0) },
+      uShockProgress: { value: 0.0 },
+      uShockStrength: { value: 0.0 },
+
+      uJitter: { value: 0.0 },
+      uShapeSpin: { value: 0.0 },
+      uSpinMode: { value: 0.0 },
+
+      uColorCyan: { value: new THREE.Color('#5CE1FF') },
+      uColorIce: { value: new THREE.Color('#F2F5F7') },
+      uColorFault: { value: new THREE.Color('#FF6B5C') },
+      uColorBlue: { value: new THREE.Color('#2E9BFF') },
+      uFaultMix: { value: 0.0 },
+      uBlueMix: { value: 0.0 },
+      uOpacityScale: { value: 0.82 }
     };
 
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
+      vertexShader: PARTICLE_VERTEX_SHADER,
+      fragmentShader: PARTICLE_FRAGMENT_SHADER,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending
     });
 
-    this.particleField = new THREE.Points(geometry, material);
-    this.scene.add(this.particleField);
+    this.points = new THREE.Points(this.geometry, material);
+    this.points.frustumCulled = false;
+    this.scene.add(this.points);
   }
 
-  buildModelBeacons() {
-    this.beaconGroup = new THREE.Group();
-    const ringSegments = this.isWeakDevice ? 36 : 72;
-
-    this.modelsConfig.forEach((model, idx) => {
-      const group = new THREE.Group();
-      const [x, y, z] = model.sceneTarget.position;
-      group.position.set(x, y, z);
-
-      const accent = new THREE.Color(model.accent === 'alert' ? '#FF6B5C' : '#5CE1FF');
-
-      const coreGeo = new THREE.IcosahedronGeometry(0.75, 1);
-      const coreMat = new THREE.MeshBasicMaterial({
-        color: accent,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.28
-      });
-      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-
-      const ringGeo = new THREE.TorusGeometry(1.42, 0.018, 8, ringSegments);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.34
-      });
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-      ringMesh.rotation.x = Math.PI * 0.38 + idx * 0.2;
-      ringMesh.rotation.y = idx * 0.65;
-
-      const outerGeo = new THREE.TorusGeometry(2.05, 0.01, 6, ringSegments);
-      const outerMat = new THREE.MeshBasicMaterial({
-        color: 0xf2f5f7,
-        transparent: true,
-        opacity: 0.14
-      });
-      const outerMesh = new THREE.Mesh(outerGeo, outerMat);
-      outerMesh.rotation.x = Math.PI * 0.55;
-      outerMesh.rotation.z = idx * 0.5;
-
-      group.add(coreMesh, ringMesh, outerMesh);
-      this.beaconGroup.add(group);
-
-      this.beacons.set(model.id, {
-        group,
-        coreMesh,
-        ringMesh,
-        outerMesh,
-        baseOpacity: 0.28,
-        targetScale: 1
-      });
+  buildShockwaveRing() {
+    const ringGeo = new THREE.PlaneGeometry(2.4, 2.4);
+    this.shockRingUniforms = {
+      uOpacity: { value: 0.0 },
+      uColor: { value: new THREE.Color('#5CE1FF') }
+    };
+    const ringMat = new THREE.ShaderMaterial({
+      uniforms: this.shockRingUniforms,
+      vertexShader: SHOCKWAVE_VERTEX_SHADER,
+      fragmentShader: SHOCKWAVE_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
     });
-
-    this.scene.add(this.beaconGroup);
+    this.shockRing = new THREE.Mesh(ringGeo, ringMat);
+    this.shockRing.visible = false;
+    this.scene.add(this.shockRing);
   }
 
-  setViewPreset(viewName) {
-    if (!this.renderer) return;
+  uploadAttribute(attrName, floatArray) {
+    const attr = this.geometry.getAttribute(attrName);
+    if (!attr) return;
+    attr.array.set(floatArray);
+    attr.needsUpdate = true;
+  }
 
-    this.activeModelId = null;
-    const duration = this.reducedMotion ? 0.01 : 0.95;
+  getSpinModeForShape(shapeKey) {
+    if (shapeKey === 'cyclone') return 1.0;
+    if (shapeKey === 'fault' || shapeKey === 'degradation' || shapeKey === 'imputation') return 2.0;
+    return 0.0;
+  }
 
-    if (viewName === 'hero') {
-      this.moveCameraTo(new THREE.Vector3(0, 0.2, 16.5), new THREE.Vector3(0, 0, -2), duration);
-      this.setAlertTint(0.06, duration);
-    } else if (viewName === 'selector') {
-      this.moveCameraTo(new THREE.Vector3(0, 0.35, 13.8), new THREE.Vector3(0, 0, -3.5), duration);
-      this.setAlertTint(0.1, duration);
+  /**
+   * Intro: scattered particles fly together to form "SkyGuard AI"
+   */
+  playIntroAssembly() {
+    if (!this.renderer || !this.uniforms) return;
+    this.currentFromKey = 'scatter';
+    this.currentToKey = 'title';
+    this.activeShapeKey = 'title';
+    this.uploadAttribute('aPosFrom', this.shapes.scatter);
+    this.uploadAttribute('aPosTo', this.shapes.title);
+    this.uniforms.uSpinMode.value = 0.0;
+    this.uniforms.uBreakAmount.value = 0.35;
+    this.uniforms.uOpacityScale.value = 0.78;
+    this.setFaultState('neutral');
+
+    if (this.reducedMotion) {
+      this.uniforms.uMorphProgress.value = 1.0;
+      return;
     }
-  }
 
-  focusModel(modelConfig) {
-    if (!this.renderer || !modelConfig) return;
-
-    this.activeModelId = modelConfig.id;
-    const [tx, ty, tz] = modelConfig.sceneTarget.position;
-    const [cx, cy, cz] = modelConfig.sceneTarget.camera;
-    const duration = this.reducedMotion ? 0.01 : 1.05;
-
-    this.moveCameraTo(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(tx, ty, tz), duration);
-    this.setAlertTint(modelConfig.accent === 'alert' ? 0.42 : 0.08, duration);
-  }
-
-  setHoveredModel(modelId) {
-    this.hoveredModelId = modelId;
-    this.beacons.forEach((beacon, id) => {
-      const isHighlighted = id === modelId || id === this.activeModelId;
-      beacon.targetScale = isHighlighted ? 1.24 : 1.0;
-      beacon.coreMesh.material.opacity = isHighlighted ? 0.62 : 0.26;
-      beacon.ringMesh.material.opacity = isHighlighted ? 0.72 : 0.32;
+    this.uniforms.uMorphProgress.value = 0.0;
+    if (this.morphTween) this.morphTween.kill();
+    this.morphTween = gsap.to(this.uniforms.uMorphProgress, {
+      value: 1.0,
+      duration: 1.65,
+      ease: 'expo.out'
     });
   }
 
-  setAlertTint(amount, duration = 0.7) {
+  /**
+   * Discrete transition between any two sculpted formations (breaks apart then reassembles)
+   */
+  morphToShape(targetKey, { duration = 0.95, breakAmount = 0.88, opacity = 0.84 } = {}) {
+    if (!this.renderer || !this.shapes[targetKey]) return;
+    if (this.activeShapeKey === targetKey && this.uniforms.uMorphProgress.value >= 0.99) {
+      this.setReadabilityOpacity(opacity);
+      return;
+    }
+
+    const fromKey = this.activeShapeKey || 'title';
+    this.currentFromKey = fromKey;
+    this.currentToKey = targetKey;
+    this.activeShapeKey = targetKey;
+
+    this.uploadAttribute('aPosFrom', this.shapes[fromKey]);
+    this.uploadAttribute('aPosTo', this.shapes[targetKey]);
+
+    this.uniforms.uSpinMode.value = this.getSpinModeForShape(targetKey);
+    this.uniforms.uBreakAmount.value = breakAmount;
+    this.setReadabilityOpacity(opacity);
+
+    if (this.morphTween) this.morphTween.kill();
+
+    if (this.reducedMotion) {
+      this.uniforms.uMorphProgress.value = 1.0;
+      return;
+    }
+
+    this.uniforms.uMorphProgress.value = 0.0;
+    this.morphTween = gsap.to(this.uniforms.uMorphProgress, {
+      value: 1.0,
+      duration,
+      ease: 'power2.inOut'
+    });
+  }
+
+  /**
+   * Continuous scroll-driven morph between two model shapes:
+   * breaks apart at progress=0.5 and reassembles cleanly at 0 and 1.
+   */
+  setScrollMorph(fromKey, toKey, progress) {
+    if (!this.renderer || !this.shapes[fromKey] || !this.shapes[toKey]) return;
+    if (this.morphTween) {
+      this.morphTween.kill();
+      this.morphTween = null;
+    }
+
+    if (this.currentFromKey !== fromKey) {
+      this.currentFromKey = fromKey;
+      this.uploadAttribute('aPosFrom', this.shapes[fromKey]);
+    }
+    if (this.currentToKey !== toKey) {
+      this.currentToKey = toKey;
+      this.uploadAttribute('aPosTo', this.shapes[toKey]);
+    }
+
+    const clamped = Math.max(0, Math.min(1, progress));
+    this.activeShapeKey = clamped >= 0.5 ? toKey : fromKey;
+    this.uniforms.uMorphProgress.value = clamped;
+    this.uniforms.uBreakAmount.value = this.reducedMotion ? 0.08 : 0.95;
+    this.uniforms.uSpinMode.value = this.getSpinModeForShape(this.activeShapeKey);
+    this.uniforms.uOpacityScale.value = 0.78;
+  }
+
+  /**
+   * Selecting a model: particles burst outward, camera flies through them, then callback fades in detail view
+   */
+  triggerModelFlythrough(modelConfig, onRevealDetail) {
+    if (!this.renderer || !modelConfig) {
+      if (onRevealDetail) onRevealDetail();
+      return;
+    }
+
+    const targetShape = this.shapes[modelConfig.id] ? modelConfig.id : 'cyclone';
+
+    if (this.reducedMotion) {
+      this.morphToShape(targetShape, { duration: 0.01, opacity: 0.42 });
+      this.cameraAnchor.set(0, 0, 14.5);
+      if (onRevealDetail) onRevealDetail();
+      return;
+    }
+
+    // Lock current shape as the burst source, then load target model shape behind the flythrough
+    if (this.morphTween) this.morphTween.kill();
+    if (this.cameraTween) this.cameraTween.kill();
+
+    const tl = gsap.timeline();
+
+    // 1. Particles burst outward + camera accelerates forward through the particle field
+    tl.to(this.uniforms.uFlyBurst, {
+      value: 1.0,
+      duration: 0.48,
+      ease: 'power2.out'
+    }, 0);
+
+    tl.to(this.cameraAnchor, {
+      x: modelConfig.sceneTarget.camera[0] * 0.25,
+      y: modelConfig.sceneTarget.camera[1] * 0.25,
+      z: 2.2,
+      duration: 0.56,
+      ease: 'power3.in'
+    }, 0);
+
+    // 2. Mid-flythrough swap to the selected model's sculpted shape & begin revealing detail view
+    tl.add(() => {
+      this.currentFromKey = targetShape;
+      this.currentToKey = targetShape;
+      this.activeShapeKey = targetShape;
+      this.uploadAttribute('aPosFrom', this.shapes[targetShape]);
+      this.uploadAttribute('aPosTo', this.shapes[targetShape]);
+      this.uniforms.uMorphProgress.value = 1.0;
+      this.uniforms.uSpinMode.value = this.getSpinModeForShape(targetShape);
+      if (onRevealDetail) onRevealDetail();
+    }, 0.54);
+
+    // 3. Camera settles smoothly into detail overview while particles reform softly behind glass panels
+    tl.to(this.cameraAnchor, {
+      x: 0,
+      y: 0.25,
+      z: 15.8,
+      duration: 0.58,
+      ease: 'power3.out'
+    }, 0.56);
+
+    tl.to(this.uniforms.uFlyBurst, {
+      value: 0.0,
+      duration: 0.65,
+      ease: 'power3.out'
+    }, 0.54);
+
+    tl.to(this.uniforms.uOpacityScale, {
+      value: 0.42,
+      duration: 0.5,
+      ease: 'power2.out'
+    }, 0.54);
+
+    this.cameraTween = tl;
+  }
+
+  setViewCamera(viewName) {
+    if (!this.renderer) return;
+    if (this.cameraTween) this.cameraTween.kill();
+    const duration = this.reducedMotion ? 0.01 : 0.9;
+
+    const targetZ = viewName === 'hero' ? 14.2 : viewName === 'selector' ? 13.6 : 15.8;
+    const opacity = viewName === 'detail' ? 0.42 : 0.78;
+
+    this.cameraTween = gsap.to(this.cameraAnchor, {
+      x: 0,
+      y: 0,
+      z: targetZ,
+      duration,
+      ease: 'power3.out'
+    });
+    this.setReadabilityOpacity(opacity, duration);
+  }
+
+  setReadabilityOpacity(value, duration = 0.5) {
     if (!this.uniforms) return;
-    if (this.alertMixTween) this.alertMixTween.kill();
-    this.alertMixTween = gsap.to(this.uniforms.uAlertMix, {
-      value: amount,
+    gsap.to(this.uniforms.uOpacityScale, {
+      value,
       duration: this.reducedMotion ? 0.01 : duration,
       ease: 'power2.out'
     });
   }
 
-  moveCameraTo(destinationPos, destinationLook, duration) {
-    if (this.cameraTween) this.cameraTween.kill();
-    if (this.lookTween) this.lookTween.kill();
+  /**
+   * Injected fault -> red + energetic jitter
+   * After correction -> settle + calm blue
+   * Neutral -> standard SkyGuard cyan
+   */
+  setFaultState(mode) {
+    if (!this.uniforms) return;
+    if (this.faultTween) this.faultTween.kill();
 
-    this.cameraTween = gsap.to(this.currentCameraAnchor, {
-      x: destinationPos.x,
-      y: destinationPos.y,
-      z: destinationPos.z,
-      duration,
-      ease: 'power3.inOut'
+    const duration = this.reducedMotion ? 0.01 : 0.65;
+
+    if (mode === 'fault') {
+      this.faultTween = gsap.timeline()
+        .to(this.uniforms.uFaultMix, { value: 1.0, duration, ease: 'power2.out' }, 0)
+        .to(this.uniforms.uBlueMix, { value: 0.0, duration, ease: 'power2.out' }, 0)
+        .to(this.uniforms.uJitter, { value: this.reducedMotion ? 0.08 : 1.0, duration: 0.35, ease: 'power2.out' }, 0);
+      if (this.shockRingUniforms) {
+        this.shockRingUniforms.uColor.value.set('#FF6B5C');
+      }
+    } else if (mode === 'corrected') {
+      this.faultTween = gsap.timeline()
+        .to(this.uniforms.uJitter, { value: 0.0, duration: 0.45, ease: 'power3.out' }, 0)
+        .to(this.uniforms.uFaultMix, { value: 0.0, duration: 0.75, ease: 'power2.out' }, 0)
+        .to(this.uniforms.uBlueMix, { value: 1.0, duration: 0.75, ease: 'power2.out' }, 0);
+      if (this.shockRingUniforms) {
+        this.shockRingUniforms.uColor.value.set('#38B6FF');
+      }
+    } else {
+      this.faultTween = gsap.timeline()
+        .to(this.uniforms.uJitter, { value: 0.0, duration, ease: 'power2.out' }, 0)
+        .to(this.uniforms.uFaultMix, { value: 0.0, duration, ease: 'power2.out' }, 0)
+        .to(this.uniforms.uBlueMix, { value: 0.0, duration, ease: 'power2.out' }, 0);
+      if (this.shockRingUniforms) {
+        this.shockRingUniforms.uColor.value.set('#5CE1FF');
+      }
+    }
+  }
+
+  /**
+   * Project screen coordinates onto the z = 0 plane in world space
+   */
+  screenToWorld(clientX, clientY) {
+    const ndcX = (clientX / window.innerWidth) * 2 - 1;
+    const ndcY = -(clientY / window.innerHeight) * 2 + 1;
+    const vec = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(this.camera);
+    const dir = vec.sub(this.camera.position).normalize();
+    const distance = -this.camera.position.z / (dir.z || -1);
+    return this.camera.position.clone().add(dir.multiplyScalar(distance));
+  }
+
+  /**
+   * Click or tap: explosion-style burst + expanding glowing shockwave ring
+   */
+  triggerClickExplosion(clientX, clientY) {
+    if (!this.renderer || this.reducedMotion) return;
+
+    const origin = this.screenToWorld(clientX, clientY);
+    this.uniforms.uShockOrigin.value.copy(origin);
+    this.uniforms.uShockProgress.value = 0.0;
+    this.uniforms.uShockStrength.value = 1.0;
+
+    if (this.shockTween) this.shockTween.kill();
+
+    if (this.shockRing) {
+      this.shockRing.position.set(origin.x, origin.y, 0.4);
+      this.shockRing.scale.setScalar(0.25);
+      this.shockRing.visible = true;
+      this.shockRingUniforms.uOpacity.value = 0.82;
+    }
+
+    this.shockTween = gsap.timeline({
+      onComplete: () => {
+        if (this.shockRing) this.shockRing.visible = false;
+      }
     });
 
-    this.lookTween = gsap.to(this.lookTarget, {
-      x: destinationLook.x,
-      y: destinationLook.y,
-      z: destinationLook.z,
-      duration,
-      ease: 'power3.inOut'
-    });
+    this.shockTween
+      .to(this.uniforms.uShockProgress, { value: 1.0, duration: 0.95, ease: 'power2.out' }, 0)
+      .to(this.uniforms.uShockStrength, { value: 0.0, duration: 1.05, ease: 'power3.out' }, 0.08);
+
+    if (this.shockRing) {
+      this.shockTween
+        .to(this.shockRing.scale, { x: 8.5, y: 8.5, z: 1, duration: 0.85, ease: 'power2.out' }, 0)
+        .to(this.shockRingUniforms.uOpacity, { value: 0.0, duration: 0.78, ease: 'power2.out' }, 0.06);
+    }
   }
 
   bindEvents() {
     this.onPointerMove = (event) => {
+      this.pointerInside = true;
       const nx = (event.clientX / window.innerWidth) * 2 - 1;
       const ny = -(event.clientY / window.innerHeight) * 2 + 1;
-      this.mouseTarget.set(nx, ny);
+      this.mouseNdc.set(nx, ny);
+
+      const worldPos = this.screenToWorld(event.clientX, event.clientY);
+      this.mouseVel.set(
+        THREE.MathUtils.clamp(worldPos.x - this.mouseWorldTarget.x, -2.5, 2.5),
+        THREE.MathUtils.clamp(worldPos.y - this.mouseWorldTarget.y, -2.5, 2.5)
+      );
+      this.mouseWorldTarget.copy(worldPos);
+      this.cursorActive = 1.0;
+    };
+
+    this.onPointerLeave = () => {
+      this.pointerInside = false;
+    };
+
+    this.onPointerDown = (event) => {
+      this.triggerClickExplosion(event.clientX, event.clientY);
     };
 
     this.onResize = () => {
@@ -357,7 +731,7 @@ export class ParticleStorm {
       const height = window.innerHeight || 720;
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
-      const maxDpr = this.isWeakDevice ? 1 : 1.75;
+      const maxDpr = this.isMobileOrWeak ? 1.15 : 1.5;
       this.pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.renderer.setSize(width, height);
@@ -374,11 +748,13 @@ export class ParticleStorm {
         }
       } else if (!this.isDestroyed && !this.rafId) {
         this.clock.getDelta();
+        this.fpsFrames = 0;
+        this.fpsWindowStart = performance.now();
         this.animate();
       }
     };
 
-    this.onMotionPreferenceChange = (event) => {
+    this.onMotionChange = (event) => {
       this.reducedMotion = event.matches;
       if (this.uniforms) {
         this.uniforms.uMotionScale.value = this.reducedMotion ? 0.08 : 1.0;
@@ -386,10 +762,41 @@ export class ParticleStorm {
     };
 
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    document.addEventListener('mouseleave', this.onPointerLeave);
+    window.addEventListener('pointerdown', this.onPointerDown, { passive: true });
     window.addEventListener('resize', this.onResize, { passive: true });
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     if (this.motionQuery.addEventListener) {
-      this.motionQuery.addEventListener('change', this.onMotionPreferenceChange);
+      this.motionQuery.addEventListener('change', this.onMotionChange);
+    }
+  }
+
+  /**
+   * Automatically lowers active particle count via drawRange if FPS drops below ~50 fps
+   */
+  monitorPerformance(now) {
+    this.fpsFrames += 1;
+    const elapsed = now - this.fpsWindowStart;
+    if (elapsed < 750) return;
+
+    const fps = (this.fpsFrames * 1000) / elapsed;
+    this.fpsFrames = 0;
+    this.fpsWindowStart = now;
+
+    if (fps < 50 && this.activeCount > this.minCount) {
+      this.lowFpsStreak += 1;
+      if (this.lowFpsStreak >= 2) {
+        this.activeCount = Math.max(this.minCount, Math.floor(this.activeCount * 0.78));
+        this.geometry.setDrawRange(0, this.activeCount);
+        if (this.pixelRatio > 1.0) {
+          this.pixelRatio = 1.0;
+          this.renderer.setPixelRatio(1.0);
+          this.uniforms.uPixelRatio.value = 1.0;
+        }
+        this.lowFpsStreak = 0;
+      }
+    } else if (fps >= 56) {
+      this.lowFpsStreak = 0;
     }
   }
 
@@ -397,39 +804,39 @@ export class ParticleStorm {
     if (this.isDestroyed || !this.renderer) return;
     this.rafId = requestAnimationFrame(() => this.animate());
 
+    const now = performance.now();
+    this.monitorPerformance(now);
+
     const delta = Math.min(this.clock.getDelta(), 0.05);
-    const speedFactor = this.reducedMotion ? 0.08 : 1.0;
-    this.elapsedTime += delta * speedFactor;
+    const motionFactor = this.reducedMotion ? 0.08 : 1.0;
+    this.elapsedTime += delta * motionFactor;
+    this.shapeSpin += delta * motionFactor;
 
-    // Smooth mouse inertia
-    this.mouseCurrent.lerp(this.mouseTarget, this.reducedMotion ? 0.04 : 0.075);
+    // Smooth cursor world tracking & spring-back decay when pointer stops or leaves
+    this.mouseWorldCurrent.lerp(this.mouseWorldTarget, 0.22);
+    this.mouseVel.multiplyScalar(0.84);
+    const pointerSpeed = this.mouseVel.length();
+    const targetActive = this.pointerInside && !this.reducedMotion ? Math.min(1.0, 0.55 + pointerSpeed * 0.6) : 0.0;
+    this.cursorActive += (targetActive - this.cursorActive) * (this.pointerInside ? 0.14 : 0.08);
 
-    if (this.uniforms) {
-      this.uniforms.uTime.value = this.elapsedTime;
-      this.uniforms.uMouse.value.copy(this.mouseCurrent);
-    }
+    this.uniforms.uTime.value = this.elapsedTime;
+    this.uniforms.uShapeSpin.value = this.shapeSpin;
+    this.uniforms.uMouseWorld.value.copy(this.mouseWorldCurrent);
+    this.uniforms.uMouseVel.value.copy(this.mouseVel);
+    this.uniforms.uCursorActive.value = this.cursorActive;
 
-    // Subtle camera parallax over GSAP anchor
-    const parallaxStrength = this.reducedMotion ? 0.06 : 0.55;
+    // Gentle idle breathing + subtle mouse camera parallax
+    const idleX = Math.sin(this.elapsedTime * 0.34) * 0.24 * motionFactor;
+    const idleY = Math.cos(this.elapsedTime * 0.27) * 0.18 * motionFactor;
+    const parallaxX = this.pointerInside ? this.mouseNdc.x * 0.42 * motionFactor : 0;
+    const parallaxY = this.pointerInside ? this.mouseNdc.y * 0.28 * motionFactor : 0;
+
     this.camera.position.set(
-      this.currentCameraAnchor.x + this.mouseCurrent.x * parallaxStrength,
-      this.currentCameraAnchor.y + this.mouseCurrent.y * (parallaxStrength * 0.65),
-      this.currentCameraAnchor.z
+      this.cameraAnchor.x + idleX + parallaxX,
+      this.cameraAnchor.y + idleY + parallaxY,
+      this.cameraAnchor.z
     );
     this.camera.lookAt(this.lookTarget);
-
-    // Animate 4 model beacons
-    this.beacons.forEach((beacon, id) => {
-      const isFocused = id === this.activeModelId;
-      const rotSpeed = (isFocused ? 0.55 : 0.25) * speedFactor;
-      beacon.coreMesh.rotation.y += delta * rotSpeed;
-      beacon.coreMesh.rotation.x += delta * rotSpeed * 0.55;
-      beacon.ringMesh.rotation.z -= delta * rotSpeed * 0.7;
-      beacon.outerMesh.rotation.y += delta * rotSpeed * 0.35;
-
-      const nextScale = THREE.MathUtils.lerp(beacon.group.scale.x, beacon.targetScale, 0.08);
-      beacon.group.scale.setScalar(nextScale);
-    });
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -438,10 +845,12 @@ export class ParticleStorm {
     this.isDestroyed = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     window.removeEventListener('pointermove', this.onPointerMove);
+    document.removeEventListener('mouseleave', this.onPointerLeave);
+    window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.motionQuery.removeEventListener) {
-      this.motionQuery.removeEventListener('change', this.onMotionPreferenceChange);
+      this.motionQuery.removeEventListener('change', this.onMotionChange);
     }
     if (this.renderer) {
       this.renderer.dispose();
