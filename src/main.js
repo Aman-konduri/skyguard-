@@ -1,6 +1,7 @@
 import './styles.css';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import Lenis from 'lenis';
 import { MODELS, getModelById } from './config/models.js';
 import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
@@ -18,6 +19,8 @@ const state = {
 };
 
 let selectorTrigger = null;
+let lenis = null;
+let lenisTickerFn = null;
 
 const views = {
   hero: document.getElementById('view-hero'),
@@ -54,6 +57,45 @@ subscribeTheme((theme, tokens) => {
   storm.applyTheme(theme, tokens);
   detailController.refreshTheme();
 });
+
+function initLenis() {
+  destroyLenis();
+  if (reducedMotion()) return;
+
+  lenis = new Lenis({
+    duration: 1.15,
+    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    smoothWheel: true,
+    wheelMultiplier: 0.9,
+    touchMultiplier: 1.15
+  });
+
+  lenis.on('scroll', (evt) => {
+    ScrollTrigger.update();
+    if (state.currentView === 'selector' && !state.transitioning) {
+      storm.setScrollVelocity((evt.velocity || 0) * 0.045);
+    }
+  });
+
+  lenisTickerFn = (time) => {
+    if (lenis) lenis.raf(time * 1000);
+  };
+  gsap.ticker.add(lenisTickerFn);
+  gsap.ticker.lagSmoothing(0);
+  lenis.resize();
+}
+
+function destroyLenis() {
+  if (lenisTickerFn) {
+    gsap.ticker.remove(lenisTickerFn);
+    lenisTickerFn = null;
+  }
+  if (lenis) {
+    lenis.destroy();
+    lenis = null;
+  }
+  storm.setScrollVelocity(0);
+}
 
 function renderModelCardsAndDots() {
   cardsGrid.innerHTML = MODELS.map(
@@ -134,8 +176,11 @@ function updateSelectorDots(activeIndex) {
 }
 
 /**
- * Animates the 4 stacked cards directly from ScrollTrigger progress (0..3):
- * old card fades & slides up as the new card rises in from below, reversing smoothly on scroll up.
+ * Cinematic card transitions tied to ScrollTrigger progress (0..3):
+ * - Outgoing card fades out with subtle scale-down & blur as its shape rushes past the camera.
+ * - Brief breathing gap while the next shape begins assembling from the distance.
+ * - Incoming card fades in with gentle scale-up & de-blur after its shape starts forming.
+ * - Reverses smoothly when scrolling backward.
  */
 function updateSelectorCards(scaledProgress) {
   const slots = cardsGrid.querySelectorAll('.selector-card-slot');
@@ -153,33 +198,35 @@ function updateSelectorCards(scaledProgress) {
 
     if (reduced) {
       slot.style.opacity = isCurrent ? '1' : '0';
-      slot.style.transform = 'translate3d(0, 0, 0)';
+      slot.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      slot.style.filter = 'none';
       return;
     }
 
     const delta = scaledProgress - idx;
     let opacity = 0;
-    let offsetY = 0;
+    let scale = 0.93;
+    let blurPx = 8;
 
     if (delta >= 0 && delta < 1) {
-      // Scrolling past this card: fade out & slide up
-      const p = Math.min(1, delta / 0.52);
+      // Outgoing card: fades out quickly (0..0.36) with slight scale & blur
+      const p = Math.min(1, delta / 0.36);
       const eased = p * p * (3 - 2 * p);
       opacity = 1 - eased;
-      offsetY = -44 * eased;
+      scale = 1 - eased * 0.07;
+      blurPx = eased * 8;
     } else if (delta < 0 && delta > -1) {
-      // Approaching this card: rise in from below & fade in
-      const p = Math.max(0, 1 + delta / 0.52);
+      // Incoming card: stays hidden until shape starts forming (delta > -0.46), then fades in smoothly
+      const p = Math.max(0, 1 + delta / 0.46);
       const eased = p * p * (3 - 2 * p);
       opacity = eased;
-      offsetY = 44 * (1 - eased);
-    } else {
-      opacity = 0;
-      offsetY = delta >= 1 ? -44 : 44;
+      scale = 0.93 + eased * 0.07;
+      blurPx = (1 - eased) * 8;
     }
 
     slot.style.opacity = opacity.toFixed(3);
-    slot.style.transform = `translate3d(0, ${offsetY.toFixed(1)}px, 0)`;
+    slot.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
+    slot.style.filter = blurPx > 0.15 ? `blur(${blurPx.toFixed(1)}px)` : 'none';
   });
 
   updateSelectorDots(nearestIdx);
@@ -192,16 +239,21 @@ function jumpToSelectorModel(idx) {
     const targetScroll =
       selectorTrigger.start +
       (clamped / (MODELS.length - 1)) * (selectorTrigger.end - selectorTrigger.start);
-    window.scrollTo({ top: targetScroll, behavior: 'smooth' });
+    if (lenis) {
+      lenis.resize();
+      lenis.scrollTo(targetScroll, { duration: 0.95, force: true });
+    } else {
+      window.scrollTo({ top: targetScroll, behavior: 'smooth' });
+    }
     return;
   }
 
-  // Fallback for reduced motion
   updateSelectorCards(clamped);
   storm.morphToShape(MODELS[clamped].id, { duration: 0.01, opacityPreset: 'hero' });
 }
 
 function destroySelectorScrollTrigger() {
+  destroyLenis();
   if (selectorTrigger) {
     selectorTrigger.kill(true);
     selectorTrigger = null;
@@ -222,17 +274,20 @@ function initSelectorScrollTrigger() {
   selectorTrigger = ScrollTrigger.create({
     trigger: selectorStage,
     start: 'top top',
-    end: () => `+=${Math.round(window.innerHeight * (MODELS.length - 1) * 1.05)}`,
+    end: () => `+=${Math.round(window.innerHeight * (MODELS.length - 1) * 1.15)}`,
     pin: true,
     pinSpacing: true,
     anticipatePin: 1,
-    scrub: 0.35,
+    scrub: 0.25,
     invalidateOnRefresh: true,
     snap: {
       snapTo: [0, 1 / 3, 2 / 3, 1],
-      duration: { min: 0.24, max: 0.5 },
-      delay: 0.08,
+      duration: { min: 0.3, max: 0.6 },
+      delay: 0.1,
       ease: 'power2.inOut'
+    },
+    onRefresh: () => {
+      if (lenis) lenis.resize();
     },
     onUpdate: (self) => {
       if (state.currentView !== 'selector' || state.transitioning) return;
@@ -241,12 +296,15 @@ function initSelectorScrollTrigger() {
       const toIdx = fromIdx + 1;
       const segmentT = Math.max(0, Math.min(1, scaled - fromIdx));
 
-      storm.setScrollMorph(MODELS[fromIdx].id, MODELS[toIdx].id, segmentT, { swirl: 1.0 });
+      storm.setScrollMorph(MODELS[fromIdx].id, MODELS[toIdx].id, segmentT, {
+        totalProgress: self.progress
+      });
       updateSelectorCards(scaled);
     }
   });
 
   ScrollTrigger.refresh();
+  initLenis();
 }
 
 function updateNavActive(viewName) {

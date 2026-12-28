@@ -41,6 +41,9 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform vec3 uShapeOffset;
   uniform float uShapeScale;
   uniform float uSwirlAmount;
+  uniform float uTunnelMode;
+  uniform float uScrollVelocity;
+  uniform float uScrollAngle;
 
   attribute vec3 aPosFrom;
   attribute vec3 aPosTo;
@@ -51,6 +54,9 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   varying float vSeed;
   varying float vEnergy;
   varying float vDepth;
+  varying vec2 vStretchDir;
+  varying float vStretchAmt;
+  varying float vNearFade;
 
   float hash11(float p) {
     p = fract(p * 0.1031);
@@ -72,39 +78,90 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   }
 
   void main() {
-    // Smooth per-particle staggered morph timing for organic reassembly
-    float stagger = (aSeed - 0.5) * 0.16;
-    float t = clamp((uMorphProgress - stagger) / 0.84, 0.0, 1.0);
-    float smoothT = t * t * (3.0 - 2.0 * t);
+    vec3 pos;
+    float energy = 0.0;
 
-    vec3 pos = mix(aPosFrom, aPosTo, smoothT);
+    if (uTunnelMode > 0.5) {
+      // Cinematic depth flythrough: departing shape grows & rushes around the viewer,
+      // while the next shape assembles from deep distance and approaches smoothly.
+      float splitPoint = 0.28 + aSeed * 0.34;
 
-    // Subtle sculpted idle motion per shape (cyclone spin vs helix/3D yaw)
-    if (uSpinMode > 0.5 && uSpinMode < 1.5) {
-      // Cyclone spiral gentle rotation
-      pos = rotateZ(pos, uShapeSpin * 0.65);
-    } else if (uSpinMode >= 1.5) {
-      // Helix / chip / triangle subtle 3D yaw
-      pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.34 + uShapeSpin * 0.22);
-    }
+      if (uMorphProgress <= 0.0005) {
+        pos = aPosFrom;
+        if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+          pos = rotateZ(pos, uShapeSpin * 0.55);
+        } else if (uSpinMode >= 1.5) {
+          pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.28 + uShapeSpin * 0.18 + uScrollAngle);
+        }
+      } else if (uMorphProgress >= 0.9995) {
+        pos = aPosTo;
+        if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+          pos = rotateZ(pos, uShapeSpin * 0.55);
+        } else if (uSpinMode >= 1.5) {
+          pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.28 + uShapeSpin * 0.18 + uScrollAngle);
+        }
+      } else if (uMorphProgress < splitPoint) {
+        // Departing shape: grows, rotates gently, flies forward past the viewer & scatters outward
+        float dep = clamp(uMorphProgress / max(splitPoint, 0.001), 0.0, 1.0);
+        float depEase = dep * dep;
+        vec3 dPos = aPosFrom;
+        if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+          dPos = rotateZ(dPos, uShapeSpin * 0.55 + dep * 0.45);
+        }
+        dPos = rotateY(dPos, uScrollAngle + sin(uTime * 0.38 * uMotionScale) * 0.22 + dep * 0.38);
 
-    // Break-apart scatter + vortex swirl during scroll or shape transitions
-    float breakWave = sin(smoothT * 3.14159265) * uBreakAmount;
-    if (breakWave > 0.001) {
-      vec3 breakDir = normalize(aScatter + vec3(0.001));
-      float swirlFactor = uSwirlAmount;
-      if (swirlFactor > 0.001) {
-        float swirlAngle = breakWave * swirlFactor * (1.85 + aSeed * 1.55);
-        pos = rotateZ(pos, swirlAngle);
-        pos = rotateY(pos, swirlAngle * 0.45);
-        pos += breakDir * breakWave * (1.8 + aSeed * 2.8);
+        vec2 radDir = length(dPos.xy) > 0.01 ? normalize(dPos.xy) : vec2(cos(aSeed * 6.28318), sin(aSeed * 6.28318));
+        dPos.xy = dPos.xy * (1.0 + depEase * 1.45) + radDir * depEase * (1.5 + aSeed * 2.4);
+        dPos += normalize(aScatter + vec3(0.001)) * depEase * (1.1 + aSeed * 2.1);
+        dPos.z += depEase * 15.8;
+
+        pos = dPos;
+        energy += depEase * 0.72;
       } else {
+        // Approaching shape: materializes from far distance (-Z) and assembles cleanly into shape
+        float arr = clamp((uMorphProgress - splitPoint) / max(1.0 - splitPoint, 0.001), 0.0, 1.0);
+        float arrEase = 1.0 - pow(1.0 - arr, 2.6);
+        float invArr = 1.0 - arrEase;
+        vec3 aPos = aPosTo;
+        if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+          aPos = rotateZ(aPos, uShapeSpin * 0.55 - invArr * 0.45);
+        }
+        aPos = rotateY(aPos, uScrollAngle + sin(uTime * 0.38 * uMotionScale) * 0.22 - invArr * 0.52);
+
+        vec3 gatherScatter = normalize(aScatter + vec3(0.001)) * pow(invArr, 1.75) * (3.0 + aSeed * 4.2);
+        aPos = aPos * mix(0.32, 1.0, arrEase) + gatherScatter;
+        aPos.z -= invArr * 23.0;
+
+        pos = aPos;
+        energy += invArr * 0.52;
+      }
+
+      // Subtle Z warp & radial drift with Lenis scroll velocity
+      pos.z -= uScrollVelocity * (0.35 + aSeed * 1.15);
+      pos = pos * uShapeScale + uShapeOffset;
+    } else {
+      // Standard morph path (Hero intro & discrete transitions — unchanged)
+      float stagger = (aSeed - 0.5) * 0.16;
+      float t = clamp((uMorphProgress - stagger) / 0.84, 0.0, 1.0);
+      float smoothT = t * t * (3.0 - 2.0 * t);
+
+      pos = mix(aPosFrom, aPosTo, smoothT);
+
+      if (uSpinMode > 0.5 && uSpinMode < 1.5) {
+        pos = rotateZ(pos, uShapeSpin * 0.65);
+      } else if (uSpinMode >= 1.5) {
+        pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.34 + uShapeSpin * 0.22);
+      }
+
+      float breakWave = sin(smoothT * 3.14159265) * uBreakAmount;
+      if (breakWave > 0.001) {
+        vec3 breakDir = normalize(aScatter + vec3(0.001));
         pos += breakDir * breakWave * (3.2 + aSeed * 5.2);
       }
-    }
 
-    // Scale & place sculpted shape (right side on desktop selector, top half on mobile selector)
-    pos = pos * uShapeScale + uShapeOffset;
+      pos = pos * uShapeScale + uShapeOffset;
+      energy += breakWave * 0.65;
+    }
 
     // Outward radial explosion burst on model selection flythrough
     if (uFlyBurst > 0.001) {
@@ -118,7 +175,7 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
     pos.y += cos(driftPhase * 0.85 + 1.1) * 0.11;
     pos.z += sin(driftPhase * 0.65 + 2.4) * 0.14;
 
-    float energy = breakWave * 0.65 + uFlyBurst * 0.8;
+    energy += uFlyBurst * 0.8;
 
     // Cursor repulsion: strongest at the cursor, fading smoothly to zero at uCursorRadius (no hard ring)
     if (uCursorActive > 0.001 && uCursorRadius > 0.001) {
@@ -165,9 +222,20 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float depth = max(-mvPosition.z, 1.4);
+    float rawDepth = -mvPosition.z;
+    float depth = max(rawDepth, 1.4);
+    float stretchAmt = uTunnelMode > 0.5 ? clamp(abs(uScrollVelocity) * 0.65, 0.0, 1.0) : 0.0;
     float perspectiveSize = (uPerspectiveSize / depth) * aSize * uPointSizeScale * uPixelRatio;
-    gl_PointSize = clamp(perspectiveSize * (1.0 + min(energy, 1.2) * 0.28), uMinPointPx, uMaxPointPx);
+    gl_PointSize = clamp(
+      perspectiveSize * (1.0 + min(energy, 1.2) * 0.28 + stretchAmt * 0.55),
+      uMinPointPx,
+      uMaxPointPx * (1.0 + stretchAmt * 0.45)
+    );
+
+    vec2 screenRadial = length(mvPosition.xy) > 0.01 ? normalize(mvPosition.xy) : vec2(0.0, 1.0);
+    vStretchDir = vec2(screenRadial.x, -screenRadial.y);
+    vStretchAmt = stretchAmt;
+    vNearFade = uTunnelMode > 0.5 ? smoothstep(0.6, 3.2, rawDepth) : 1.0;
 
     vSeed = aSeed;
     vEnergy = clamp(energy, 0.0, 1.6);
@@ -196,24 +264,32 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   varying float vSeed;
   varying float vEnergy;
   varying float vDepth;
+  varying vec2 vStretchDir;
+  varying float vStretchAmt;
+  varying float vNearFade;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
+
+    // Subtle radial micro-streak stretch proportional to scroll speed
+    if (vStretchAmt > 0.01) {
+      float along = dot(uv, vStretchDir);
+      vec2 perpDir = vec2(-vStretchDir.y, vStretchDir.x);
+      float across = dot(uv, perpDir) * (1.0 + vStretchAmt * 1.45);
+      uv = vStretchDir * along + perpDir * across;
+    }
+
     float d = length(uv);
-    if (d > 0.5) discard;
+    if (d > 0.5 || vNearFade <= 0.005) discard;
 
     if (uLightMode > 0.5) {
       // Light mode: crisp round particles with soft edges, normal blending, no bloom
-      // Palette mix: ~30% deep forest (depth), ~50% emerald (main), ~20% fresh green (highlights)
-      // Gentle color shift as particles drift, morph, or scatter
       float motionShift = sin(uTime * 0.45 + vSeed * 6.28318) * 0.065 + min(vEnergy, 1.0) * 0.16;
       float band = clamp(vSeed + (vDepth - 0.5) * 0.14 + motionShift, 0.0, 1.0);
 
-      // 0.00-0.30 Deep Forest -> 0.30-0.80 Emerald -> 0.80-1.00 Fresh Green
       vec3 greenMix = mix(uColorIce, uColorCyan, smoothstep(0.18, 0.42, band));
       greenMix = mix(greenMix, uColorHighlight, smoothstep(0.72, 0.92, band));
 
-      // After correction, settle into crisp fresh-emerald green
       vec3 correctedGreen = mix(uColorCyan, uColorBlue, 0.45 + vSeed * 0.35);
       vec3 faultColor = mix(uColorFault, uColorFaultHot, vSeed * 0.25);
 
@@ -221,7 +297,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
       color = mix(color, faultColor, uFaultMix);
 
       float disc = smoothstep(0.5, 0.2, d);
-      float alpha = disc * (0.85 + vDepth * 0.1) * uOpacityScale;
+      float alpha = disc * (0.85 + vDepth * 0.1) * uOpacityScale * vNearFade;
       gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.95));
       return;
     }
@@ -238,12 +314,11 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
     vec3 color = mix(baseColor, blueColor, uBlueMix);
     color = mix(color, faultColor, uFaultMix);
 
-    // Bright center core & energetic shimmer (equally punchy for cyan, blue, and fault red)
     color = mix(color, vec3(1.0), core * uCoreHighlight + min(vEnergy * uEnergyHighlight, 0.42));
     color *= uBrightnessBoost;
 
     float shapeAlpha = clamp(glow + bloom, 0.0, 1.0);
-    float alpha = shapeAlpha * (0.42 + vDepth * 0.46 + min(vEnergy, 1.0) * 0.25) * uOpacityScale;
+    float alpha = shapeAlpha * (0.42 + vDepth * 0.46 + min(vEnergy, 1.0) * 0.25) * uOpacityScale * vNearFade;
     gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
   }
 `;
@@ -314,6 +389,8 @@ export class ParticleStorm {
     this.currentFaultMode = 'neutral';
     this.selectorLayoutActive = false;
     this.layoutTween = null;
+    this.scrollVelocityTarget = 0;
+    this.scrollVelocityCurrent = 0;
     this.themeTokens = readThemeColors();
     this.isLightMode = this.themeTokens.isLight;
 
@@ -466,6 +543,9 @@ export class ParticleStorm {
       uShapeOffset: { value: new THREE.Vector3(0, 0, 0) },
       uShapeScale: { value: 1.0 },
       uSwirlAmount: { value: 0.0 },
+      uTunnelMode: { value: 0.0 },
+      uScrollVelocity: { value: 0.0 },
+      uScrollAngle: { value: 0.0 },
 
       uColorCyan: { value: new THREE.Color(this.themeTokens.particles.primary) },
       uColorIce: { value: new THREE.Color(this.themeTokens.particles.secondary) },
@@ -608,6 +688,8 @@ export class ParticleStorm {
     this.currentFaultMode = 'neutral';
     this.selectorLayoutActive = false;
     this.layoutTween = null;
+    this.scrollVelocityTarget = 0;
+    this.scrollVelocityCurrent = 0;
     this.themeTokens = readThemeColors();
     this.isLightMode = this.themeTokens.isLight;
     this.uploadAttribute('aPosFrom', this.shapes.scatter);
@@ -652,6 +734,7 @@ export class ParticleStorm {
     this.uniforms.uSpinMode.value = this.getSpinModeForShape(targetKey);
     this.uniforms.uBreakAmount.value = breakAmount;
     this.uniforms.uSwirlAmount.value = 0.0;
+    this.uniforms.uTunnelMode.value = 0.0;
     this.setReadabilityOpacity(opacityPreset);
 
     if (this.morphTween) this.morphTween.kill();
@@ -682,34 +765,40 @@ export class ParticleStorm {
     const visibleW = visibleH * aspect;
 
     if (mobile) {
-      // Mobile: clearly formed shape centered in the top half above the card
-      const scale = Math.min(0.46, Math.min(visibleW / 13.6, (visibleH * 0.42) / 10.6));
+      // Mobile: large sculpted shape in upper ~65% above the lower-third card
+      const scale = Math.min((visibleH * 0.6) / 10.6, (visibleW * 0.94) / 10.2);
       return {
         x: 0,
-        y: visibleH * 0.225,
+        y: visibleH * 0.145,
         z: 0,
-        scale: Math.max(0.28, scale)
+        scale: Math.max(0.36, scale)
       };
     }
 
-    // Desktop: clearly formed shape on the right, never behind the ~38% left card
-    const scale = Math.min(0.62, Math.min((visibleW * 0.52) / 14.0, (visibleH * 0.72) / 10.8));
+    // Desktop: centered full-bleed shape scaled to ~80% of screen height extending far beyond the 420px card
+    const scale = (visibleH * 0.8) / 10.6;
     return {
-      x: visibleW * 0.205,
+      x: 0,
       y: 0,
       z: 0,
-      scale: Math.max(0.4, scale)
+      scale: Math.max(0.75, scale)
     };
   }
 
   /**
-   * Positions sculpted model shapes cleanly on the right (desktop) or top half (mobile)
-   * when inside the Selector view, and resets to centered full-scale for Hero/Detail.
+   * Positions sculpted model shapes cleanly centered (~80% height on desktop, upper area on mobile)
+   * when inside the Selector view, and resets to standard Hero/Detail scale when leaving.
    */
   setSelectorLayout(active, { immediate = false } = {}) {
     this.selectorLayoutActive = Boolean(active);
     if (!this.uniforms) return;
     if (this.layoutTween) this.layoutTween.kill();
+
+    if (!this.selectorLayoutActive) {
+      this.uniforms.uTunnelMode.value = 0.0;
+      this.scrollVelocityTarget = 0;
+      this.uniforms.uScrollAngle.value = 0;
+    }
 
     const target = this.selectorLayoutActive
       ? this.getSelectorTransform()
@@ -737,11 +826,20 @@ export class ParticleStorm {
       }, 0);
   }
 
+  setScrollVelocity(velocity) {
+    if (this.reducedMotion) {
+      this.scrollVelocityTarget = 0;
+      return;
+    }
+    this.scrollVelocityTarget = THREE.MathUtils.clamp(velocity, -1.6, 1.6);
+  }
+
   /**
-   * Continuous scroll-driven morph between two model shapes:
-   * scatters, swirls at midpoint (progress=0.5), and forms the next crisp shape at 0 and 1.
+   * Continuous depth-tunnel scroll morph between two model shapes:
+   * departing shape rushes past viewer, approaching shape assembles from distance,
+   * and reverses cleanly when scrolling backward.
    */
-  setScrollMorph(fromKey, toKey, progress, { swirl = 1.0 } = {}) {
+  setScrollMorph(fromKey, toKey, progress, { totalProgress = 0 } = {}) {
     if (!this.renderer || !this.shapes[fromKey] || !this.shapes[toKey]) return;
     if (this.morphTween) {
       this.morphTween.kill();
@@ -760,9 +858,10 @@ export class ParticleStorm {
     const clamped = Math.max(0, Math.min(1, progress));
     this.activeShapeKey = clamped >= 0.5 ? toKey : fromKey;
     this.currentOpacityPreset = 'hero';
+    this.uniforms.uTunnelMode.value = this.reducedMotion ? 0.0 : 1.0;
     this.uniforms.uMorphProgress.value = clamped;
+    this.uniforms.uScrollAngle.value = totalProgress * Math.PI * 0.45;
     this.uniforms.uBreakAmount.value = this.reducedMotion ? 0.06 : 0.85;
-    this.uniforms.uSwirlAmount.value = this.reducedMotion ? 0.0 : swirl;
     this.uniforms.uSpinMode.value = this.getSpinModeForShape(this.activeShapeKey);
     this.uniforms.uOpacityScale.value = this.getOpacityPreset('hero');
   }
@@ -791,6 +890,10 @@ export class ParticleStorm {
     if (this.cameraTween) this.cameraTween.kill();
     this.selectorLayoutActive = false;
     if (this.layoutTween) this.layoutTween.kill();
+    if (this.uniforms) {
+      this.uniforms.uTunnelMode.value = 0.0;
+      this.scrollVelocityTarget = 0;
+    }
 
     const tl = gsap.timeline();
 
@@ -1183,6 +1286,11 @@ export class ParticleStorm {
     this.uniforms.uMouseVel.value.copy(this.mouseVel);
     this.uniforms.uCursorActive.value = this.cursorActive;
     this.uniforms.uCursorRadius.value = cursorWorldRadius;
+
+    // Smooth scroll-velocity decay for radial particle stretch
+    this.scrollVelocityCurrent += (this.scrollVelocityTarget - this.scrollVelocityCurrent) * 0.14;
+    this.scrollVelocityTarget *= 0.86;
+    this.uniforms.uScrollVelocity.value = this.scrollVelocityCurrent;
 
     // Gentle idle breathing + subtle mouse camera parallax
     const idleX = Math.sin(this.elapsedTime * 0.34) * 0.24 * motionFactor;
