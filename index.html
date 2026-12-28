@@ -31,11 +31,11 @@
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-DEhobbF2.js"></script>
+    <script type="module" crossorigin src="./assets/index-DCvQpbmJ.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/gsap-DjKJqAo0.js">
     <link rel="modulepreload" crossorigin href="./assets/three-8s0pfwqc.js">
     <link rel="modulepreload" crossorigin href="./assets/chart-_215xRtk.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-D_syW5vM.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-D5r6eW92.css">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -155,38 +155,35 @@
         </div>
       </section>
 
-      <!-- 2. MODEL SELECTOR VIEW (Scroll-driven particle morph across 4 shapes) -->
+      <!-- 2. MODEL SELECTOR VIEW (Pinned ScrollTrigger showcase: 1 card per screen + 4 dots) -->
       <section
         id="view-selector"
         class="view view-selector"
         aria-labelledby="selector-title"
         hidden
       >
-        <div class="selector-shell">
-          <div class="selector-header">
-            <div>
-              <p class="eyebrow">DIAGNOSTIC SUITE · SCROLL TO MORPH PARTICLE FORMATIONS</p>
-              <h2 id="selector-title" class="section-title">Select an Intelligence Model</h2>
+        <div id="selector-stage" class="selector-stage">
+          <div class="selector-column">
+            <div class="selector-meta-bar">
+              <p class="eyebrow selector-eyebrow">DIAGNOSTIC SUITE</p>
+              <span id="selector-step-counter" class="selector-step-counter" aria-live="polite">01 / 04</span>
             </div>
-            <p class="selector-hint">
-              Scroll to break particles apart and reassemble each model formation, or click a card to fly into its diagnostics.
+            <h2 id="selector-title" class="sr-only">Select an Intelligence Model</h2>
+
+            <div id="model-cards-grid" class="selector-card-stack" role="list">
+              <!-- Dynamically rendered from src/config/models.js -->
+            </div>
+
+            <p class="selector-scroll-cue" aria-hidden="true">
+              Scroll to morph · Click card to inspect
             </p>
           </div>
 
-          <div id="model-cards-grid" class="model-cards-scroll-track" role="list">
-            <!-- Dynamically rendered from src/config/models.js -->
-          </div>
-        </div>
-
-        <!-- Floating Scroll Morph HUD -->
-        <aside id="shape-morph-hud" class="shape-morph-hud" aria-label="Particle shape formations">
-          <div class="shape-hud-steps" id="shape-hud-steps">
+          <!-- 4 navigation dots (right edge on desktop, small row below card on mobile) -->
+          <nav id="selector-dots" class="selector-dots" aria-label="Jump to model">
             <!-- Rendered from src/config/models.js -->
-          </div>
-          <div class="shape-hud-bar" aria-hidden="true">
-            <div class="shape-hud-fill" id="shape-hud-fill"></div>
-          </div>
-        </aside>
+          </nav>
+        </div>
       </section>
 
       <!-- 3. MODEL DETAIL VIEW -->
