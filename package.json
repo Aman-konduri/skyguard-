@@ -1,0 +1,20 @@
+{
+  "name": "skyguard-ai",
+  "private": true,
+  "version": "1.0.0",
+  "description": "SkyGuard AI — Automatic Weather Station anomaly detection interface using temperature, pressure, and relative humidity.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "chart.js": "4.4.8",
+    "gsap": "3.12.5",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "vite": "6.0.11"
+  }
+}
