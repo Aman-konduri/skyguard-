@@ -38,6 +38,9 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform float uJitter;
   uniform float uShapeSpin;
   uniform float uSpinMode;
+  uniform vec3 uShapeOffset;
+  uniform float uShapeScale;
+  uniform float uSwirlAmount;
 
   attribute vec3 aPosFrom;
   attribute vec3 aPosTo;
@@ -85,14 +88,27 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
       pos = rotateY(pos, sin(uTime * 0.42 * uMotionScale) * 0.34 + uShapeSpin * 0.22);
     }
 
-    // Break-apart scatter curve during scroll or shape transitions
+    // Break-apart scatter + vortex swirl during scroll or shape transitions
     float breakWave = sin(smoothT * 3.14159265) * uBreakAmount;
-    vec3 breakDir = normalize(aScatter + vec3(0.001));
-    pos += breakDir * breakWave * (3.2 + aSeed * 5.2);
+    if (breakWave > 0.001) {
+      vec3 breakDir = normalize(aScatter + vec3(0.001));
+      float swirlFactor = uSwirlAmount;
+      if (swirlFactor > 0.001) {
+        float swirlAngle = breakWave * swirlFactor * (1.85 + aSeed * 1.55);
+        pos = rotateZ(pos, swirlAngle);
+        pos = rotateY(pos, swirlAngle * 0.45);
+        pos += breakDir * breakWave * (1.8 + aSeed * 2.8);
+      } else {
+        pos += breakDir * breakWave * (3.2 + aSeed * 5.2);
+      }
+    }
+
+    // Scale & place sculpted shape (right side on desktop selector, top half on mobile selector)
+    pos = pos * uShapeScale + uShapeOffset;
 
     // Outward radial explosion burst on model selection flythrough
     if (uFlyBurst > 0.001) {
-      vec3 burstDir = normalize(pos + aScatter * 0.65 + vec3(0.001));
+      vec3 burstDir = normalize((pos - uShapeOffset) + aScatter * 0.65 + vec3(0.001));
       pos += burstDir * uFlyBurst * (6.5 + aSeed * 11.5);
     }
 
@@ -296,6 +312,8 @@ export class ParticleStorm {
     this.activeShapeKey = 'title';
     this.currentOpacityPreset = 'full';
     this.currentFaultMode = 'neutral';
+    this.selectorLayoutActive = false;
+    this.layoutTween = null;
     this.themeTokens = readThemeColors();
     this.isLightMode = this.themeTokens.isLight;
 
@@ -445,6 +463,9 @@ export class ParticleStorm {
       uJitter: { value: 0.0 },
       uShapeSpin: { value: 0.0 },
       uSpinMode: { value: 0.0 },
+      uShapeOffset: { value: new THREE.Vector3(0, 0, 0) },
+      uShapeScale: { value: 1.0 },
+      uSwirlAmount: { value: 0.0 },
 
       uColorCyan: { value: new THREE.Color(this.themeTokens.particles.primary) },
       uColorIce: { value: new THREE.Color(this.themeTokens.particles.secondary) },
@@ -585,6 +606,8 @@ export class ParticleStorm {
     this.activeShapeKey = 'title';
     this.currentOpacityPreset = 'full';
     this.currentFaultMode = 'neutral';
+    this.selectorLayoutActive = false;
+    this.layoutTween = null;
     this.themeTokens = readThemeColors();
     this.isLightMode = this.themeTokens.isLight;
     this.uploadAttribute('aPosFrom', this.shapes.scatter);
@@ -628,6 +651,7 @@ export class ParticleStorm {
 
     this.uniforms.uSpinMode.value = this.getSpinModeForShape(targetKey);
     this.uniforms.uBreakAmount.value = breakAmount;
+    this.uniforms.uSwirlAmount.value = 0.0;
     this.setReadabilityOpacity(opacityPreset);
 
     if (this.morphTween) this.morphTween.kill();
@@ -645,11 +669,79 @@ export class ParticleStorm {
     });
   }
 
+  getSelectorTransform() {
+    if (!this.camera) {
+      return { x: 0, y: 0, z: 0, scale: 1 };
+    }
+    const mobile = isMobileViewport();
+    const w = (mobile && window.visualViewport ? window.visualViewport.width : window.innerWidth) || 1280;
+    const h = (mobile && window.visualViewport ? window.visualViewport.height : window.innerHeight) || 720;
+    const aspect = w / Math.max(1, h);
+    const targetZ = 13.6;
+    const visibleH = 2 * targetZ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const visibleW = visibleH * aspect;
+
+    if (mobile) {
+      // Mobile: clearly formed shape centered in the top half above the card
+      const scale = Math.min(0.46, Math.min(visibleW / 13.6, (visibleH * 0.42) / 10.6));
+      return {
+        x: 0,
+        y: visibleH * 0.225,
+        z: 0,
+        scale: Math.max(0.28, scale)
+      };
+    }
+
+    // Desktop: clearly formed shape on the right, never behind the ~38% left card
+    const scale = Math.min(0.62, Math.min((visibleW * 0.52) / 14.0, (visibleH * 0.72) / 10.8));
+    return {
+      x: visibleW * 0.205,
+      y: 0,
+      z: 0,
+      scale: Math.max(0.4, scale)
+    };
+  }
+
+  /**
+   * Positions sculpted model shapes cleanly on the right (desktop) or top half (mobile)
+   * when inside the Selector view, and resets to centered full-scale for Hero/Detail.
+   */
+  setSelectorLayout(active, { immediate = false } = {}) {
+    this.selectorLayoutActive = Boolean(active);
+    if (!this.uniforms) return;
+    if (this.layoutTween) this.layoutTween.kill();
+
+    const target = this.selectorLayoutActive
+      ? this.getSelectorTransform()
+      : { x: 0, y: 0, z: 0, scale: 1.0 };
+
+    if (immediate || this.reducedMotion) {
+      this.uniforms.uShapeOffset.value.set(target.x, target.y, target.z);
+      this.uniforms.uShapeScale.value = target.scale;
+      return;
+    }
+
+    const dur = 0.72;
+    this.layoutTween = gsap.timeline()
+      .to(this.uniforms.uShapeOffset.value, {
+        x: target.x,
+        y: target.y,
+        z: target.z,
+        duration: dur,
+        ease: 'power3.out'
+      }, 0)
+      .to(this.uniforms.uShapeScale, {
+        value: target.scale,
+        duration: dur,
+        ease: 'power3.out'
+      }, 0);
+  }
+
   /**
    * Continuous scroll-driven morph between two model shapes:
-   * breaks apart at progress=0.5 and reassembles cleanly at 0 and 1.
+   * scatters, swirls at midpoint (progress=0.5), and forms the next crisp shape at 0 and 1.
    */
-  setScrollMorph(fromKey, toKey, progress) {
+  setScrollMorph(fromKey, toKey, progress, { swirl = 1.0 } = {}) {
     if (!this.renderer || !this.shapes[fromKey] || !this.shapes[toKey]) return;
     if (this.morphTween) {
       this.morphTween.kill();
@@ -669,7 +761,8 @@ export class ParticleStorm {
     this.activeShapeKey = clamped >= 0.5 ? toKey : fromKey;
     this.currentOpacityPreset = 'hero';
     this.uniforms.uMorphProgress.value = clamped;
-    this.uniforms.uBreakAmount.value = this.reducedMotion ? 0.08 : 0.95;
+    this.uniforms.uBreakAmount.value = this.reducedMotion ? 0.06 : 0.85;
+    this.uniforms.uSwirlAmount.value = this.reducedMotion ? 0.0 : swirl;
     this.uniforms.uSpinMode.value = this.getSpinModeForShape(this.activeShapeKey);
     this.uniforms.uOpacityScale.value = this.getOpacityPreset('hero');
   }
@@ -686,6 +779,7 @@ export class ParticleStorm {
     const targetShape = this.shapes[modelConfig.id] ? modelConfig.id : 'cyclone';
 
     if (this.reducedMotion) {
+      this.setSelectorLayout(false, { immediate: true });
       this.morphToShape(targetShape, { duration: 0.01, opacityPreset: 'detail' });
       this.cameraAnchor.set(0, 0, 14.5);
       if (onRevealDetail) onRevealDetail();
@@ -695,10 +789,26 @@ export class ParticleStorm {
     // Lock current shape as the burst source, then load target model shape behind the flythrough
     if (this.morphTween) this.morphTween.kill();
     if (this.cameraTween) this.cameraTween.kill();
+    this.selectorLayoutActive = false;
+    if (this.layoutTween) this.layoutTween.kill();
 
     const tl = gsap.timeline();
 
     // 1. Particles burst outward at full shared brightness + camera flies through them
+    tl.to(this.uniforms.uShapeOffset.value, {
+      x: 0,
+      y: 0,
+      z: 0,
+      duration: 0.5,
+      ease: 'power2.inOut'
+    }, 0);
+
+    tl.to(this.uniforms.uShapeScale, {
+      value: 1.0,
+      duration: 0.5,
+      ease: 'power2.inOut'
+    }, 0);
+
     tl.to(this.uniforms.uOpacityScale, {
       value: this.getOpacityPreset('full'),
       duration: 0.28,
@@ -957,6 +1067,11 @@ export class ParticleStorm {
       if (this.uniforms) {
         this.uniforms.uPixelRatio.value = this.pixelRatio;
         this.uniforms.uOpacityScale.value = this.getOpacityPreset(this.currentOpacityPreset);
+        if (this.selectorLayoutActive) {
+          const target = this.getSelectorTransform();
+          this.uniforms.uShapeOffset.value.set(target.x, target.y, target.z);
+          this.uniforms.uShapeScale.value = target.scale;
+        }
       }
     };
 

@@ -60,7 +60,7 @@ export function bindMagneticButtons(root = document) {
   if (isReducedMotion()) return;
 
   if (isMobileViewport()) {
-    const tapTargets = root.querySelectorAll('.btn, .sample-pill, .shape-step-btn, .model-card, .metric-tab');
+    const tapTargets = root.querySelectorAll('.btn, .sample-pill, .selector-dot-btn, .model-card, .metric-tab');
     tapTargets.forEach((el) => {
       if (el.dataset.tapBound === 'true') return;
       el.dataset.tapBound = 'true';

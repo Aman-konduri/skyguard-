@@ -1,11 +1,14 @@
 import './styles.css';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { MODELS, getModelById } from './config/models.js';
 import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
 import { DetailViewController } from './ui/detailView.js';
-import { revealHeadingLetters, bindMagneticButtons, animateCardsStagger } from './ui/motion.js';
+import { revealHeadingLetters, bindMagneticButtons } from './ui/motion.js';
 import { initTheme, subscribeTheme } from './ui/theme.js';
+
+gsap.registerPlugin(ScrollTrigger);
 
 const state = {
   currentView: 'hero',
@@ -14,6 +17,8 @@ const state = {
   transitioning: false
 };
 
+let selectorTrigger = null;
+
 const views = {
   hero: document.getElementById('view-hero'),
   selector: document.getElementById('view-selector'),
@@ -21,14 +26,14 @@ const views = {
 };
 
 const heroTitle = document.getElementById('hero-title');
-const selectorTitle = document.getElementById('selector-title');
 const navHeroBtn = document.getElementById('nav-hero-btn');
 const navModelsBtn = document.getElementById('nav-models-btn');
 const brandHomeBtn = document.getElementById('brand-home-btn');
 const exploreBtn = document.getElementById('explore-models-btn');
+const selectorStage = document.getElementById('selector-stage');
 const cardsGrid = document.getElementById('model-cards-grid');
-const shapeHudSteps = document.getElementById('shape-hud-steps');
-const shapeHudFill = document.getElementById('shape-hud-fill');
+const selectorDots = document.getElementById('selector-dots');
+const stepCounter = document.getElementById('selector-step-counter');
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
@@ -50,15 +55,21 @@ subscribeTheme((theme, tokens) => {
   detailController.refreshTheme();
 });
 
-function renderModelCardsAndHud() {
+function renderModelCardsAndDots() {
   cardsGrid.innerHTML = MODELS.map(
     (model, idx) => `
-      <div class="model-card-slot ${idx % 2 === 1 ? 'is-right' : 'is-left'}" role="listitem" data-shape-index="${idx}">
+      <div
+        class="selector-card-slot ${idx === 0 ? 'is-current' : ''}"
+        role="listitem"
+        data-card-index="${idx}"
+        aria-hidden="${idx === 0 ? 'false' : 'true'}"
+      >
         <button
           type="button"
           class="model-card ${model.accent === 'alert' ? 'is-alert-accent' : ''}"
           data-model-id="${model.id}"
           data-shape-index="${idx}"
+          tabindex="${idx === 0 ? '0' : '-1'}"
           aria-label="Open ${model.name} model"
         >
           <div class="model-card-top">
@@ -70,94 +81,172 @@ function renderModelCardsAndHud() {
           <div class="model-card-tags">
             ${model.outputTags.map((tag) => `<span class="tag-chip">${tag}</span>`).join('')}
           </div>
+          <div class="model-card-cta" aria-hidden="true">
+            <span>Open diagnostics</span>
+            <span>→</span>
+          </div>
         </button>
       </div>
     `
   ).join('');
 
-  shapeHudSteps.innerHTML = MODELS.map(
+  selectorDots.innerHTML = MODELS.map(
     (model, idx) => `
       <button
         type="button"
-        class="shape-step-btn ${idx === 0 ? 'is-active' : ''}"
-        data-step-index="${idx}"
-        aria-label="Morph to ${model.shapeLabel}"
+        class="selector-dot-btn ${idx === 0 ? 'is-active' : ''}"
+        data-dot-index="${idx}"
+        aria-label="Jump to ${model.name}"
+        aria-current="${idx === 0 ? 'step' : 'false'}"
       >
-        <span class="shape-step-dot" aria-hidden="true"></span>
-        <span>${model.shapeLabel}</span>
+        <span class="selector-dot-label">${model.name}</span>
+        <span class="selector-dot-pip" aria-hidden="true"></span>
       </button>
     `
   ).join('');
 
   cardsGrid.querySelectorAll('.model-card').forEach((card) => {
     const id = card.dataset.modelId;
-    const idx = Number(card.dataset.shapeIndex);
-    card.addEventListener('pointerenter', () => {
-      if (isMobileViewport()) return;
-      if (state.currentView === 'selector' && !state.transitioning) {
-        state.activeShapeIndex = idx;
-        updateShapeHud(idx, idx / (MODELS.length - 1));
-        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacityPreset: 'hero' });
-      }
-    });
-    card.addEventListener('focus', () => {
-      if (isMobileViewport()) return;
-      if (state.currentView === 'selector' && !state.transitioning) {
-        state.activeShapeIndex = idx;
-        updateShapeHud(idx, idx / (MODELS.length - 1));
-        storm.morphToShape(id, { duration: 0.85, breakAmount: 0.72, opacityPreset: 'hero' });
-      }
-    });
     card.addEventListener('click', () => openModelDetail(id));
   });
 
-  shapeHudSteps.querySelectorAll('.shape-step-btn').forEach((btn) => {
+  selectorDots.querySelectorAll('.selector-dot-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.stepIndex);
-      const slot = cardsGrid.querySelector(`[data-shape-index="${idx}"]`);
-      if (slot) {
-        slot.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
-      }
-      state.activeShapeIndex = idx;
-      updateShapeHud(idx, idx / (MODELS.length - 1));
-      storm.morphToShape(MODELS[idx].id, { duration: 0.85, breakAmount: 0.85, opacityPreset: 'hero' });
+      const idx = Number(btn.dataset.dotIndex);
+      jumpToSelectorModel(idx);
     });
   });
 
   bindMagneticButtons(document);
 }
 
-function updateShapeHud(activeIndex, normalizedScroll) {
-  const buttons = shapeHudSteps.querySelectorAll('.shape-step-btn');
-  buttons.forEach((btn, idx) => {
-    btn.classList.toggle('is-active', idx === activeIndex);
-  });
-  if (shapeHudFill) {
-    const clamped = Math.max(0.06, Math.min(1, normalizedScroll));
-    shapeHudFill.style.transform = `scaleX(${clamped})`;
+function updateSelectorDots(activeIndex) {
+  state.activeShapeIndex = activeIndex;
+  if (stepCounter) {
+    stepCounter.textContent = `0${activeIndex + 1} / 0${MODELS.length}`;
   }
+  const dots = selectorDots.querySelectorAll('.selector-dot-btn');
+  dots.forEach((btn, idx) => {
+    const isMatch = idx === activeIndex;
+    btn.classList.toggle('is-active', isMatch);
+    btn.setAttribute('aria-current', isMatch ? 'step' : 'false');
+  });
 }
 
 /**
- * Scroll-driven particle break-apart & reassembly across all 4 model formations
+ * Animates the 4 stacked cards directly from ScrollTrigger progress (0..3):
+ * old card fades & slides up as the new card rises in from below, reversing smoothly on scroll up.
  */
-function handleSelectorScroll() {
-  if (state.currentView !== 'selector' || state.transitioning) return;
+function updateSelectorCards(scaledProgress) {
+  const slots = cardsGrid.querySelectorAll('.selector-card-slot');
+  const nearestIdx = Math.max(0, Math.min(MODELS.length - 1, Math.round(scaledProgress)));
+  const reduced = reducedMotion();
 
-  const viewportH =
-    isMobileViewport() && window.visualViewport ? window.visualViewport.height : window.innerHeight;
-  const maxScroll = Math.max(1, document.documentElement.scrollHeight - viewportH);
-  const scrollProgress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-  const scaled = scrollProgress * (MODELS.length - 1);
-  const fromIdx = Math.min(MODELS.length - 2, Math.floor(scaled));
-  const toIdx = fromIdx + 1;
-  const segmentT = Math.max(0, Math.min(1, scaled - fromIdx));
+  slots.forEach((slot, idx) => {
+    const button = slot.querySelector('.model-card');
+    const isCurrent = idx === nearestIdx;
+    slot.classList.toggle('is-current', isCurrent);
+    slot.setAttribute('aria-hidden', String(!isCurrent));
+    if (button) {
+      button.tabIndex = isCurrent ? 0 : -1;
+    }
 
-  const nearestIdx = Math.round(scaled);
-  state.activeShapeIndex = nearestIdx;
-  updateShapeHud(nearestIdx, scrollProgress);
+    if (reduced) {
+      slot.style.opacity = isCurrent ? '1' : '0';
+      slot.style.transform = 'translate3d(0, 0, 0)';
+      return;
+    }
 
-  storm.setScrollMorph(MODELS[fromIdx].id, MODELS[toIdx].id, segmentT);
+    const delta = scaledProgress - idx;
+    let opacity = 0;
+    let offsetY = 0;
+
+    if (delta >= 0 && delta < 1) {
+      // Scrolling past this card: fade out & slide up
+      const p = Math.min(1, delta / 0.52);
+      const eased = p * p * (3 - 2 * p);
+      opacity = 1 - eased;
+      offsetY = -44 * eased;
+    } else if (delta < 0 && delta > -1) {
+      // Approaching this card: rise in from below & fade in
+      const p = Math.max(0, 1 + delta / 0.52);
+      const eased = p * p * (3 - 2 * p);
+      opacity = eased;
+      offsetY = 44 * (1 - eased);
+    } else {
+      opacity = 0;
+      offsetY = delta >= 1 ? -44 : 44;
+    }
+
+    slot.style.opacity = opacity.toFixed(3);
+    slot.style.transform = `translate3d(0, ${offsetY.toFixed(1)}px, 0)`;
+  });
+
+  updateSelectorDots(nearestIdx);
+}
+
+function jumpToSelectorModel(idx) {
+  const clamped = Math.max(0, Math.min(MODELS.length - 1, idx));
+
+  if (selectorTrigger && !reducedMotion()) {
+    const targetScroll =
+      selectorTrigger.start +
+      (clamped / (MODELS.length - 1)) * (selectorTrigger.end - selectorTrigger.start);
+    window.scrollTo({ top: targetScroll, behavior: 'smooth' });
+    return;
+  }
+
+  // Fallback for reduced motion
+  updateSelectorCards(clamped);
+  storm.morphToShape(MODELS[clamped].id, { duration: 0.01, opacityPreset: 'hero' });
+}
+
+function destroySelectorScrollTrigger() {
+  if (selectorTrigger) {
+    selectorTrigger.kill(true);
+    selectorTrigger = null;
+  }
+}
+
+function initSelectorScrollTrigger() {
+  destroySelectorScrollTrigger();
+  if (!selectorStage) return;
+
+  updateSelectorCards(0);
+
+  if (reducedMotion()) {
+    storm.morphToShape(MODELS[0].id, { duration: 0.01, opacityPreset: 'hero' });
+    return;
+  }
+
+  selectorTrigger = ScrollTrigger.create({
+    trigger: selectorStage,
+    start: 'top top',
+    end: () => `+=${Math.round(window.innerHeight * (MODELS.length - 1) * 1.05)}`,
+    pin: true,
+    pinSpacing: true,
+    anticipatePin: 1,
+    scrub: 0.35,
+    invalidateOnRefresh: true,
+    snap: {
+      snapTo: [0, 1 / 3, 2 / 3, 1],
+      duration: { min: 0.24, max: 0.5 },
+      delay: 0.08,
+      ease: 'power2.inOut'
+    },
+    onUpdate: (self) => {
+      if (state.currentView !== 'selector' || state.transitioning) return;
+      const scaled = self.progress * (MODELS.length - 1);
+      const fromIdx = Math.min(MODELS.length - 2, Math.floor(scaled));
+      const toIdx = fromIdx + 1;
+      const segmentT = Math.max(0, Math.min(1, scaled - fromIdx));
+
+      storm.setScrollMorph(MODELS[fromIdx].id, MODELS[toIdx].id, segmentT, { swirl: 1.0 });
+      updateSelectorCards(scaled);
+    }
+  });
+
+  ScrollTrigger.refresh();
 }
 
 function updateNavActive(viewName) {
@@ -168,7 +257,7 @@ function updateNavActive(viewName) {
 function focusViewControl(viewName) {
   const focusMap = {
     hero: exploreBtn,
-    selector: cardsGrid.querySelector('.model-card'),
+    selector: cardsGrid.querySelector('.selector-card-slot.is-current .model-card'),
     detail: document.getElementById('detail-back-btn')
   };
   const target = focusMap[viewName];
@@ -181,6 +270,10 @@ function switchView(nextView, { onRevealed } = {}) {
   const prevEl = views[state.currentView];
   const nextEl = views[nextView];
   if (!nextEl || state.currentView === nextView) return;
+
+  if (state.currentView === 'selector') {
+    destroySelectorScrollTrigger();
+  }
 
   state.currentView = nextView;
   updateNavActive(nextView);
@@ -220,7 +313,7 @@ function switchView(nextView, { onRevealed } = {}) {
         {
           opacity: 1,
           y: 0,
-          duration: 0.44,
+          duration: 0.42,
           ease: 'power3.out',
           clearProps: 'transform,opacity',
           onComplete: () => {
@@ -240,6 +333,7 @@ function navigateTo(viewName) {
   if (viewName === 'hero') {
     state.activeModelId = null;
     storm.setFaultState('neutral');
+    storm.setSelectorLayout(false);
     storm.setViewCamera('hero');
     storm.morphToShape('title', { duration: 1.0, breakAmount: 0.85, opacityPreset: 'hero' });
     switchView('hero', {
@@ -252,12 +346,11 @@ function navigateTo(viewName) {
     state.activeShapeIndex = 0;
     storm.setFaultState('neutral');
     storm.setViewCamera('selector');
-    storm.morphToShape(MODELS[0].id, { duration: 1.0, breakAmount: 0.9, opacityPreset: 'hero' });
-    updateShapeHud(0, 0);
+    storm.setSelectorLayout(true);
+    storm.morphToShape(MODELS[0].id, { duration: 0.9, breakAmount: 0.85, opacityPreset: 'hero' });
     switchView('selector', {
       onRevealed: () => {
-        revealHeadingLetters(selectorTitle, { delay: 0.02, stagger: 0.018 });
-        animateCardsStagger(cardsGrid.querySelectorAll('.model-card'));
+        initSelectorScrollTrigger();
       }
     });
   }
@@ -277,13 +370,13 @@ function openModelDetail(modelId) {
   const prevEl = views[state.currentView];
   const detailEl = views.detail;
 
-  // Fade out selector cards as particles burst outward & camera accelerates forward
   gsap.to(prevEl, {
     opacity: 0,
     scale: 0.96,
-    duration: reducedMotion() ? 0.01 : 0.3,
+    duration: reducedMotion() ? 0.01 : 0.28,
     ease: 'power2.in',
     onComplete: () => {
+      destroySelectorScrollTrigger();
       prevEl.hidden = true;
       prevEl.classList.remove('is-active');
       prevEl.style.opacity = '';
@@ -376,8 +469,6 @@ function bindGlobalControls() {
     }
   }
 
-  window.addEventListener('scroll', handleSelectorScroll, { passive: true });
-
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (state.currentView === 'detail') {
@@ -385,11 +476,19 @@ function bindGlobalControls() {
       } else if (state.currentView === 'selector') {
         navigateTo('hero');
       }
+    } else if (state.currentView === 'selector' && !state.transitioning) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        jumpToSelectorModel(state.activeShapeIndex + 1);
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        jumpToSelectorModel(state.activeShapeIndex - 1);
+      }
     }
   });
 }
 
-renderModelCardsAndHud();
+renderModelCardsAndDots();
 bindGlobalControls();
 updateNavActive('hero');
 runLoaderAndIntro();
