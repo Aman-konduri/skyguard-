@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="SkyGuard AI — Real-time anomaly detection for Automatic Weather Stations using temperature, pressure, and relative humidity."
+    />
+    <meta name="theme-color" content="#05070A" />
+    <title>SkyGuard AI — AWS Anomaly Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-B8QjvEYt.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/gsap-DjKJqAo0.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-CXqgxHEC.js">
+    <link rel="modulepreload" crossorigin href="./assets/chart-_215xRtk.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-BpLUWBcS.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <!-- Full-screen Three.js particle storm background -->
+    <div id="scene-container" class="scene-container" aria-hidden="true"></div>
+    <div class="atmosphere-vignette" aria-hidden="true"></div>
+
+    <!-- Custom cursor (auto-disabled on touch devices & reduced motion) -->
+    <div class="cursor-ring" id="cursor-ring" aria-hidden="true"></div>
+    <div class="cursor-dot" id="cursor-dot" aria-hidden="true"></div>
+
+    <!-- Short atmospheric loader -->
+    <div id="app-loader" class="app-loader" role="status" aria-live="polite" aria-label="Loading SkyGuard AI">
+      <div class="loader-inner">
+        <div class="loader-brand">SKYGUARD AI</div>
+        <div class="loader-bar-track" aria-hidden="true">
+          <div class="loader-bar-fill" id="loader-bar-fill"></div>
+        </div>
+        <div class="loader-meta">CALIBRATING TELEMETRY FIELD · T · P · RH</div>
+      </div>
+    </div>
+
+    <!-- Persistent minimal header -->
+    <header class="site-header">
+      <button type="button" class="brand-mark" id="brand-home-btn" aria-label="SkyGuard AI — Return to home">
+        <span class="brand-pulse" aria-hidden="true"></span>
+        <span class="brand-name">SKYGUARD <span class="brand-accent">AI</span></span>
+      </button>
+
+      <nav class="header-nav" aria-label="Primary navigation">
+        <button type="button" class="nav-link" id="nav-hero-btn" data-nav="hero">Overview</button>
+        <button type="button" class="nav-link" id="nav-models-btn" data-nav="selector">Models</button>
+        <span class="header-pill" aria-label="Demo mode active">
+          <span class="pill-dot" aria-hidden="true"></span>
+          DEMO ENGINE
+        </span>
+      </nav>
+    </header>
+
+    <main id="main-content" class="app-stage" tabindex="-1">
+      <!-- 1. HERO VIEW -->
+      <section
+        id="view-hero"
+        class="view view-hero is-active"
+        aria-labelledby="hero-title"
+      >
+        <div class="hero-content">
+          <p class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            AUTOMATIC WEATHER STATION INTELLIGENCE · °C · hPa · % RH
+          </p>
+          <h1 id="hero-title" class="hero-title">SkyGuard AI</h1>
+          <p class="hero-tagline">
+            Anomaly detection for Automatic Weather Stations using only temperature, pressure, and relative humidity.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="explore-models-btn" class="btn btn-primary btn-lg">
+              <span>Explore models</span>
+              <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M4.5 10H15.5M15.5 10L10.75 5.25M15.5 10L10.75 14.75"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <div class="hero-telemetry-strip" aria-label="Supported sensor channels">
+            <div class="telemetry-chip">
+              <span class="telemetry-label">CHANNEL 01</span>
+              <span class="telemetry-value">Temperature (°C)</span>
+            </div>
+            <div class="telemetry-chip">
+              <span class="telemetry-label">CHANNEL 02</span>
+              <span class="telemetry-value">Barometric Pressure (hPa)</span>
+            </div>
+            <div class="telemetry-chip">
+              <span class="telemetry-label">CHANNEL 03</span>
+              <span class="telemetry-value">Relative Humidity (%)</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. MODEL SELECTOR VIEW -->
+      <section
+        id="view-selector"
+        class="view view-selector"
+        aria-labelledby="selector-title"
+        hidden
+      >
+        <div class="selector-shell">
+          <div class="selector-header">
+            <div>
+              <p class="eyebrow">DIAGNOSTIC SUITE · 4 MODELS</p>
+              <h2 id="selector-title" class="section-title">Select an Intelligence Model</h2>
+            </div>
+            <p class="selector-hint">
+              Choose a model to lock onto its telemetry cluster and evaluate weather station series.
+            </p>
+          </div>
+
+          <div id="model-cards-grid" class="model-cards-grid" role="list">
+            <!-- Dynamically rendered from src/config/models.js -->
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MODEL DETAIL VIEW -->
+      <section
+        id="view-detail"
+        class="view view-detail"
+        aria-labelledby="detail-title"
+        hidden
+      >
+        <div class="detail-shell">
+          <div class="detail-topbar">
+            <button type="button" id="detail-back-btn" class="btn btn-ghost">
+              <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M15.5 10H4.5M4.5 10L9.25 5.25M4.5 10L9.25 14.75"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>Back to models</span>
+            </button>
+
+            <div class="detail-badges">
+              <span class="badge badge-demo" id="detail-mode-badge">Demo</span>
+              <span class="badge badge-index" id="detail-model-code">MODEL 01</span>
+            </div>
+          </div>
+
+          <div class="detail-header-block">
+            <h2 id="detail-title" class="detail-title">Model Name</h2>
+            <p id="detail-description" class="detail-description"></p>
+          </div>
+
+          <div class="detail-grid">
+            <!-- Left column: Data Input + Controls -->
+            <div class="glass-panel detail-input-panel">
+              <div class="panel-heading">
+                <h3>Telemetry Input</h3>
+                <span class="panel-meta">timestamp · temperature · pressure · humidity</span>
+              </div>
+
+              <div class="sample-section">
+                <span class="field-label" id="sample-group-label">Sample Datasets</span>
+                <div
+                  id="sample-buttons"
+                  class="sample-buttons"
+                  role="group"
+                  aria-labelledby="sample-group-label"
+                >
+                  <!-- Rendered from src/data/samples.js -->
+                </div>
+              </div>
+
+              <div class="upload-section">
+                <label class="field-label" for="csv-file-input">Or Upload CSV Time Series</label>
+                <div
+                  id="csv-dropzone"
+                  class="csv-dropzone"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Upload CSV file by clicking or dragging and dropping"
+                >
+                  <input
+                    id="csv-file-input"
+                    type="file"
+                    accept=".csv,text/csv"
+                    class="sr-only"
+                  />
+                  <svg class="upload-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M12 16V4M12 4L7.5 8.5M12 4L16.5 8.5M4 17V18.5C4 19.3284 4.67157 20 5.5 20H18.5C19.3284 20 20 19.3284 20 18.5V17"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <p class="dropzone-title">Drop a CSV file here or <span class="text-accent">browse</span></p>
+                  <p class="dropzone-hint">Required columns: timestamp, temperature, pressure, humidity</p>
+                </div>
+
+                <div
+                  id="csv-feedback"
+                  class="csv-feedback"
+                  role="alert"
+                  aria-live="assertive"
+                  hidden
+                ></div>
+              </div>
+
+              <div id="dataset-summary" class="dataset-summary" aria-live="polite">
+                <!-- Active dataset stats rendered here -->
+              </div>
+
+              <div class="input-actions">
+                <button type="button" id="run-model-btn" class="btn btn-primary btn-run">
+                  <span class="run-btn-label">Run</span>
+                  <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M6.5 4.75L15.25 10L6.5 15.25V4.75Z"
+                      fill="currentColor"
+                    />
+                  </svg>
+                </button>
+                <button type="button" id="download-sample-btn" class="btn btn-secondary">
+                  Export CSV
+                </button>
+              </div>
+            </div>
+
+            <!-- Right column: Results + Line Chart -->
+            <div class="detail-output-column">
+              <div class="glass-panel results-panel">
+                <div class="panel-heading">
+                  <div class="panel-heading-group">
+                    <h3>Inference Output</h3>
+                    <span class="badge badge-demo">Demo</span>
+                  </div>
+                  <span id="inference-timestamp" class="panel-meta">Ready to run</span>
+                </div>
+
+                <div id="results-container" class="results-container" aria-live="polite">
+                  <p class="empty-state">Select a sample or upload a CSV, then click <strong>Run</strong>.</p>
+                </div>
+
+                <details class="json-drawer" id="json-drawer" hidden>
+                  <summary class="json-summary">Inspect raw JSON payload</summary>
+                  <pre id="raw-json-output" class="raw-json-output"></pre>
+                </details>
+              </div>
+
+              <div class="glass-panel chart-panel">
+                <div class="panel-heading chart-panel-heading">
+                  <div>
+                    <h3 id="chart-title">Telemetry Series</h3>
+                    <span id="chart-subtitle" class="panel-meta">Temperature · Pressure · Humidity</span>
+                  </div>
+                  <div id="chart-metric-tabs" class="chart-metric-tabs" role="tablist" aria-label="Chart metric selector">
+                    <button type="button" class="metric-tab is-active" role="tab" aria-selected="true" data-metric="temperature">
+                      Temp (°C)
+                    </button>
+                    <button type="button" class="metric-tab" role="tab" aria-selected="false" data-metric="pressure">
+                      Pressure (hPa)
+                    </button>
+                    <button type="button" class="metric-tab" role="tab" aria-selected="false" data-metric="humidity">
+                      Humidity (%)
+                    </button>
+                  </div>
+                </div>
+
+                <div class="chart-canvas-wrap">
+                  <canvas id="telemetry-chart" aria-label="Weather station telemetry line chart" role="img"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+  </body>
+</html>
