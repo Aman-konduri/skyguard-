@@ -36,7 +36,6 @@ const exploreBtn = document.getElementById('explore-models-btn');
 const selectorStage = document.getElementById('selector-stage');
 const cardsGrid = document.getElementById('model-cards-grid');
 const selectorDots = document.getElementById('selector-dots');
-const stepCounter = document.getElementById('selector-step-counter');
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
@@ -114,6 +113,10 @@ function renderModelCardsAndDots() {
           tabindex="${idx === 0 ? '0' : '-1'}"
           aria-label="Open ${model.name} model"
         >
+          <div class="card-suite-bar">
+            <span class="card-suite-label">DIAGNOSTIC SUITE</span>
+            <span class="card-suite-step">0${idx + 1} / 0${MODELS.length}</span>
+          </div>
           <div class="model-card-top">
             <span class="model-card-code">${model.code} · ${model.shapeLabel.toUpperCase()}</span>
             <span class="model-card-arrow" aria-hidden="true">↗</span>
@@ -123,9 +126,9 @@ function renderModelCardsAndDots() {
           <div class="model-card-tags">
             ${model.outputTags.map((tag) => `<span class="tag-chip">${tag}</span>`).join('')}
           </div>
-          <div class="model-card-cta" aria-hidden="true">
-            <span>Open diagnostics</span>
-            <span>→</span>
+          <div class="card-footer-row" aria-hidden="true">
+            <span class="model-card-cta">Open diagnostics →</span>
+            <span class="card-scroll-hint">Scroll to explore</span>
           </div>
         </button>
       </div>
@@ -164,15 +167,20 @@ function renderModelCardsAndDots() {
 
 function updateSelectorDots(activeIndex) {
   state.activeShapeIndex = activeIndex;
-  if (stepCounter) {
-    stepCounter.textContent = `0${activeIndex + 1} / 0${MODELS.length}`;
-  }
   const dots = selectorDots.querySelectorAll('.selector-dot-btn');
   dots.forEach((btn, idx) => {
     const isMatch = idx === activeIndex;
     btn.classList.toggle('is-active', isMatch);
     btn.setAttribute('aria-current', isMatch ? 'step' : 'false');
   });
+}
+
+function syncCardMaskToStorm() {
+  if (state.currentView !== 'selector' || !cardsGrid) return;
+  const rect = cardsGrid.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    storm.setCardExclusionRect(rect);
+  }
 }
 
 /**
@@ -288,6 +296,7 @@ function initSelectorScrollTrigger() {
     },
     onRefresh: () => {
       if (lenis) lenis.resize();
+      syncCardMaskToStorm();
     },
     onUpdate: (self) => {
       if (state.currentView !== 'selector' || state.transitioning) return;
@@ -305,6 +314,7 @@ function initSelectorScrollTrigger() {
 
   ScrollTrigger.refresh();
   initLenis();
+  requestAnimationFrame(syncCardMaskToStorm);
 }
 
 function updateNavActive(viewName) {

@@ -57,6 +57,7 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   varying vec2 vStretchDir;
   varying float vStretchAmt;
   varying float vNearFade;
+  varying vec2 vScreenUv;
 
   float hash11(float p) {
     p = fract(p * 0.1031);
@@ -236,6 +237,7 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
     vStretchDir = vec2(screenRadial.x, -screenRadial.y);
     vStretchAmt = stretchAmt;
     vNearFade = uTunnelMode > 0.5 ? smoothstep(0.6, 3.2, rawDepth) : 1.0;
+    vScreenUv = (gl_Position.xy / max(gl_Position.w, 0.0001)) * 0.5 + 0.5;
 
     vSeed = aSeed;
     vEnergy = clamp(energy, 0.0, 1.6);
@@ -260,6 +262,8 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uBloomIntensity;
   uniform float uBrightnessBoost;
   uniform float uLightMode;
+  uniform vec4 uCardBox;
+  uniform float uCardFadeEnabled;
 
   varying float vSeed;
   varying float vEnergy;
@@ -267,6 +271,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vStretchDir;
   varying float vStretchAmt;
   varying float vNearFade;
+  varying vec2 vScreenUv;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
@@ -281,6 +286,14 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
 
     float d = length(uv);
     if (d > 0.5 || vNearFade <= 0.005) discard;
+
+    // Smoothly fade particles to ~20% around the centered selector card edges for readability
+    float cardMask = 1.0;
+    if (uCardFadeEnabled > 0.5) {
+      vec2 dCard = abs(vScreenUv - uCardBox.xy) - uCardBox.zw;
+      float outsideDist = length(max(dCard, vec2(0.0)));
+      cardMask = mix(0.20, 1.0, smoothstep(0.0, 0.095, outsideDist));
+    }
 
     if (uLightMode > 0.5) {
       // Light mode: crisp round particles with soft edges, normal blending, no bloom
@@ -297,7 +310,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
       color = mix(color, faultColor, uFaultMix);
 
       float disc = smoothstep(0.5, 0.2, d);
-      float alpha = disc * (0.85 + vDepth * 0.1) * uOpacityScale * vNearFade;
+      float alpha = disc * (0.85 + vDepth * 0.1) * uOpacityScale * vNearFade * cardMask;
       gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.95));
       return;
     }
@@ -318,7 +331,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
     color *= uBrightnessBoost;
 
     float shapeAlpha = clamp(glow + bloom, 0.0, 1.0);
-    float alpha = shapeAlpha * (0.42 + vDepth * 0.46 + min(vEnergy, 1.0) * 0.25) * uOpacityScale * vNearFade;
+    float alpha = shapeAlpha * (0.42 + vDepth * 0.46 + min(vEnergy, 1.0) * 0.25) * uOpacityScale * vNearFade * cardMask;
     gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
   }
 `;
@@ -561,7 +574,9 @@ export class ParticleStorm {
       uEnergyHighlight: { value: PARTICLE_STYLE.glow.energyHighlight },
       uBloomIntensity: { value: this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity },
       uBrightnessBoost: { value: this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost },
-      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 }
+      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 },
+      uCardBox: { value: new THREE.Vector4(0.5, 0.5, 0.15, 0.2) },
+      uCardFadeEnabled: { value: 0.0 }
     };
 
     const material = new THREE.ShaderMaterial({
@@ -585,7 +600,9 @@ export class ParticleStorm {
       uColor: { value: new THREE.Color(this.themeTokens.particles.primary) },
       uBloomIntensity: { value: this.isLightMode ? 0.0 : PARTICLE_STYLE.bloom.intensity },
       uBrightnessBoost: { value: this.isLightMode ? 1.0 : PARTICLE_STYLE.bloom.brightnessBoost },
-      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 }
+      uLightMode: { value: this.isLightMode ? 1.0 : 0.0 },
+      uCardBox: { value: new THREE.Vector4(0.5, 0.5, 0.15, 0.2) },
+      uCardFadeEnabled: { value: 0.0 }
     };
     const ringMat = new THREE.ShaderMaterial({
       uniforms: this.shockRingUniforms,
@@ -775,24 +792,43 @@ export class ParticleStorm {
       };
     }
 
-    // Desktop: centered full-bleed shape scaled to ~80% of screen height extending far beyond the 420px card
-    const scale = (visibleH * 0.8) / 10.6;
+    // Desktop: centered full-bleed shape scaled generously (~88% height) so it clearly surrounds the 420px card
+    const scale = (visibleH * 0.88) / 10.6;
     return {
       x: 0,
       y: 0,
       z: 0,
-      scale: Math.max(0.75, scale)
+      scale: Math.max(0.86, scale)
     };
   }
 
   /**
-   * Positions sculpted model shapes cleanly centered (~80% height on desktop, upper area on mobile)
-   * when inside the Selector view, and resets to standard Hero/Detail scale when leaving.
+   * Feeds the live Selector card's viewport rect into the GPU shader so particles
+   * fade smoothly to ~20% around the card edges while staying full strength outside it.
+   */
+  setCardExclusionRect(domRect) {
+    if (!this.uniforms || !domRect) return;
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const cx = (domRect.left + domRect.width * 0.5) / w;
+    // WebGL UV y=0 is bottom, y=1 is top
+    const cy = 1.0 - (domRect.top + domRect.height * 0.5) / h;
+    const halfW = (domRect.width * 0.5) / w;
+    const halfH = (domRect.height * 0.5) / h;
+    this.uniforms.uCardBox.value.set(cx, cy, halfW, halfH);
+    this.uniforms.uCardFadeEnabled.value = this.selectorLayoutActive ? 1.0 : 0.0;
+  }
+
+  /**
+   * Positions sculpted model shapes cleanly centered (surrounding the 420px card on desktop,
+   * upper area on mobile) when inside Selector, and resets to standard Hero/Detail when leaving.
    */
   setSelectorLayout(active, { immediate = false } = {}) {
     this.selectorLayoutActive = Boolean(active);
     if (!this.uniforms) return;
     if (this.layoutTween) this.layoutTween.kill();
+
+    this.uniforms.uCardFadeEnabled.value = this.selectorLayoutActive ? 1.0 : 0.0;
 
     if (!this.selectorLayoutActive) {
       this.uniforms.uTunnelMode.value = 0.0;
@@ -892,6 +928,7 @@ export class ParticleStorm {
     if (this.layoutTween) this.layoutTween.kill();
     if (this.uniforms) {
       this.uniforms.uTunnelMode.value = 0.0;
+      this.uniforms.uCardFadeEnabled.value = 0.0;
       this.scrollVelocityTarget = 0;
     }
 
