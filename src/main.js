@@ -1,7 +1,7 @@
 import './styles.css';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Observer } from 'gsap/Observer';
+import Lenis from 'lenis';
 import { MODELS, getModelById } from './config/models.js';
 import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
@@ -10,10 +10,7 @@ import { HimawariViewController } from './ui/himawariView.js';
 import { revealHeadingLetters, bindMagneticButtons } from './ui/motion.js';
 import { initTheme, subscribeTheme } from './ui/theme.js';
 
-gsap.registerPlugin(ScrollTrigger, Observer);
-
-const TRANSITION_DURATION_SEC = 1.2;
-const POST_TRANSITION_HOLD_MS = 600;
+gsap.registerPlugin(ScrollTrigger);
 
 const state = {
   currentView: 'hero',
@@ -22,18 +19,9 @@ const state = {
   transitioning: false
 };
 
-// Discrete Observer + ScrollTrigger state for the Model Selection section
-let selectorObserver = null;
-let selectorOutroTrigger = null;
-let selectorTransitionTween = null;
-let selectorHoldTimer = null;
-let selectorLocked = false;
-let selectorInOutro = false;
-
-// Trackpad momentum decay guard so leftover inertia never fires a second card jump
-let wheelTailGuardActive = false;
-let lastWheelTime = 0;
-let lastWheelAbsDelta = 0;
+let selectorTrigger = null;
+let lenis = null;
+let lenisTickerFn = null;
 
 const views = {
   hero: document.getElementById('view-hero'),
@@ -48,9 +36,6 @@ const navModelsBtn = document.getElementById('nav-models-btn');
 const brandHomeBtn = document.getElementById('brand-home-btn');
 const exploreBtn = document.getElementById('explore-models-btn');
 const selectorStage = document.getElementById('selector-stage');
-const selectorOutro = document.getElementById('selector-outro');
-const outroReturnModelsBtn = document.getElementById('outro-return-models-btn');
-const outroReturnHeroBtn = document.getElementById('outro-return-hero-btn');
 const cardsGrid = document.getElementById('model-cards-grid');
 const selectorDots = document.getElementById('selector-dots');
 
@@ -77,6 +62,45 @@ subscribeTheme((theme, tokens) => {
   storm.applyTheme(theme, tokens);
   detailController.refreshTheme();
 });
+
+function initLenis() {
+  destroyLenis();
+  if (reducedMotion()) return;
+
+  lenis = new Lenis({
+    duration: 1.15,
+    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    smoothWheel: true,
+    wheelMultiplier: 0.9,
+    touchMultiplier: 1.15
+  });
+
+  lenis.on('scroll', (evt) => {
+    ScrollTrigger.update();
+    if (state.currentView === 'selector' && !state.transitioning) {
+      storm.setScrollVelocity((evt.velocity || 0) * 0.045);
+    }
+  });
+
+  lenisTickerFn = (time) => {
+    if (lenis) lenis.raf(time * 1000);
+  };
+  gsap.ticker.add(lenisTickerFn);
+  gsap.ticker.lagSmoothing(0);
+  lenis.resize();
+}
+
+function destroyLenis() {
+  if (lenisTickerFn) {
+    gsap.ticker.remove(lenisTickerFn);
+    lenisTickerFn = null;
+  }
+  if (lenis) {
+    lenis.destroy();
+    lenis = null;
+  }
+  storm.setScrollVelocity(0);
+}
 
 function renderModelCardsAndDots() {
   cardsGrid.innerHTML = MODELS.map(
@@ -166,316 +190,199 @@ function syncCardMaskToStorm() {
 }
 
 /**
- * Sets one exact model card fully visible with zero blur/scale offset.
+ * Cinematic card transitions tied to ScrollTrigger progress (0..3):
+ * - Outgoing card fades out with subtle scale-down & blur as its shape rushes past the camera.
+ * - Brief breathing gap while the next shape begins assembling from the distance.
+ * - Incoming card fades in with gentle scale-up & de-blur after its shape starts forming.
+ * - Reverses smoothly when scrolling backward.
  */
-function setStaticSelectorCard(activeIdx) {
+function updateSelectorCards(scaledProgress) {
   const slots = cardsGrid.querySelectorAll('.selector-card-slot');
-  slots.forEach((slot, idx) => {
-    const isCurrent = idx === activeIdx;
-    const button = slot.querySelector('.model-card');
-    slot.classList.toggle('is-current', isCurrent);
-    slot.setAttribute('aria-hidden', String(!isCurrent));
-    if (button) button.tabIndex = isCurrent ? 0 : -1;
-    slot.style.opacity = isCurrent ? '1' : '0';
-    slot.style.transform = 'translate3d(0, 0, 0) scale(1)';
-    slot.style.filter = 'none';
-  });
-  updateSelectorDots(activeIdx);
-}
-
-/**
- * Animates outgoing card (scale-down + blur fade-out) and incoming card (delayed fade-in + de-blur)
- * across a normalized 0..1 transition progress t.
- */
-function applyCardTransitionState(fromIdx, toIdx, t) {
-  const slots = cardsGrid.querySelectorAll('.selector-card-slot');
-  const currentActive = t >= 0.5 ? toIdx : fromIdx;
+  const nearestIdx = Math.max(0, Math.min(MODELS.length - 1, Math.round(scaledProgress)));
+  const reduced = reducedMotion();
 
   slots.forEach((slot, idx) => {
     const button = slot.querySelector('.model-card');
-    const isCurrent = idx === currentActive;
+    const isCurrent = idx === nearestIdx;
     slot.classList.toggle('is-current', isCurrent);
     slot.setAttribute('aria-hidden', String(!isCurrent));
-    if (button) button.tabIndex = isCurrent ? 0 : -1;
+    if (button) {
+      button.tabIndex = isCurrent ? 0 : -1;
+    }
 
-    if (idx === fromIdx) {
-      const p = Math.min(1, t / 0.36);
-      const eased = p * p * (3 - 2 * p);
-      const opacity = 1 - eased;
-      const scale = 1 - eased * 0.07;
-      const blurPx = eased * 8;
-      slot.style.opacity = opacity.toFixed(3);
-      slot.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
-      slot.style.filter = blurPx > 0.15 ? `blur(${blurPx.toFixed(1)}px)` : 'none';
-    } else if (idx === toIdx) {
-      const p = Math.max(0, (t - 0.54) / 0.46);
-      const eased = p * p * (3 - 2 * p);
-      const opacity = eased;
-      const scale = 0.93 + eased * 0.07;
-      const blurPx = (1 - eased) * 8;
-      slot.style.opacity = opacity.toFixed(3);
-      slot.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
-      slot.style.filter = blurPx > 0.15 ? `blur(${blurPx.toFixed(1)}px)` : 'none';
-    } else {
-      slot.style.opacity = '0';
-      slot.style.transform = 'translate3d(0, 0, 0) scale(0.93)';
+    if (reduced) {
+      slot.style.opacity = isCurrent ? '1' : '0';
+      slot.style.transform = 'translate3d(0, 0, 0) scale(1)';
       slot.style.filter = 'none';
-    }
-  });
-}
-
-function clearSelectorTimers() {
-  if (selectorTransitionTween) {
-    selectorTransitionTween.kill();
-    selectorTransitionTween = null;
-  }
-  if (selectorHoldTimer) {
-    clearTimeout(selectorHoldTimer);
-    selectorHoldTimer = null;
-  }
-}
-
-function engageCooldownHold(ms = POST_TRANSITION_HOLD_MS) {
-  selectorLocked = true;
-  if (selectorHoldTimer) clearTimeout(selectorHoldTimer);
-  selectorHoldTimer = setTimeout(() => {
-    selectorLocked = false;
-    selectorHoldTimer = null;
-  }, ms);
-}
-
-/**
- * Transitions cleanly from current model to targetIdx over ~1.2s using the existing
- * depth-tunnel particle morph, then holds input locked for 600ms after arrival.
- */
-function transitionToModel(targetIdx, { fromWheel = false } = {}) {
-  const clamped = Math.max(0, Math.min(MODELS.length - 1, targetIdx));
-  const fromIdx = state.activeShapeIndex;
-  if (clamped === fromIdx) return;
-
-  clearSelectorTimers();
-  selectorLocked = true;
-  wheelTailGuardActive = fromWheel;
-
-  const direction = clamped > fromIdx ? 1 : -1;
-  const fromModel = MODELS[fromIdx];
-  const toModel = MODELS[clamped];
-
-  // Immediately highlight the destination dot
-  updateSelectorDots(clamped);
-
-  if (reducedMotion()) {
-    setStaticSelectorCard(clamped);
-    storm.morphToShape(toModel.id, { duration: 0.01, opacityPreset: 'hero' });
-    engageCooldownHold(200);
-    return;
-  }
-
-  const proxy = { t: 0 };
-
-  selectorTransitionTween = gsap.to(proxy, {
-    t: 1,
-    duration: TRANSITION_DURATION_SEC,
-    ease: 'power2.inOut',
-    onUpdate: () => {
-      const t = proxy.t;
-      const totalProgress = (fromIdx + (clamped - fromIdx) * t) / (MODELS.length - 1);
-
-      if (direction > 0) {
-        // Forward flight: departing shape rushes around viewer, approaching shape assembles from distance
-        storm.setScrollMorph(fromModel.id, toModel.id, t, { totalProgress });
-      } else {
-        // Reverse flight: runs exact same depth tunnel cleanly in reverse (1 -> 0)
-        storm.setScrollMorph(toModel.id, fromModel.id, 1 - t, { totalProgress });
-      }
-
-      // Smooth velocity bell curve drives radial particle stretch during transition
-      const stretchVel = Math.sin(t * Math.PI) * direction * 1.15;
-      storm.setScrollVelocity(stretchVel);
-      applyCardTransitionState(fromIdx, clamped, t);
-    },
-    onComplete: () => {
-      selectorTransitionTween = null;
-      storm.setScrollVelocity(0);
-      setStaticSelectorCard(clamped);
-      syncCardMaskToStorm();
-      // Hold card fully visible & ignore scroll/momentum for 600ms after transition finishes
-      engageCooldownHold(POST_TRANSITION_HOLD_MS);
-    }
-  });
-}
-
-function releaseDownToOutro() {
-  selectorInOutro = true;
-  selectorLocked = true;
-  if (selectorObserver) selectorObserver.disable();
-  storm.setScrollVelocity(0);
-
-  if (selectorOutro) {
-    const targetY = selectorOutro.offsetTop;
-    window.scrollTo({ top: targetY, behavior: reducedMotion() ? 'auto' : 'smooth' });
-  }
-  engageCooldownHold(POST_TRANSITION_HOLD_MS);
-}
-
-function reenterFromOutro() {
-  if (state.currentView !== 'selector' || !selectorInOutro) return;
-  selectorInOutro = false;
-  window.scrollTo({ top: 0, behavior: 'auto' });
-  setStaticSelectorCard(MODELS.length - 1);
-  storm.setScrollMorph(MODELS[MODELS.length - 2].id, MODELS[MODELS.length - 1].id, 1, { totalProgress: 1 });
-  syncCardMaskToStorm();
-  if (selectorObserver) selectorObserver.enable();
-  engageCooldownHold(POST_TRANSITION_HOLD_MS);
-}
-
-/**
- * Handles a single discrete step (+1 next model, -1 previous model) from wheel, trackpad, touch, or keys.
- */
-function handleSelectorGesture(direction, observerSelf) {
-  if (state.currentView !== 'selector' || state.transitioning || selectorInOutro) return;
-
-  const isWheel = Boolean(observerSelf && observerSelf.event && observerSelf.event.type === 'wheel');
-  const now = performance.now();
-
-  if (isWheel) {
-    const absDelta = Math.abs(observerSelf.event.deltaY || observerSelf.deltaY || 0);
-    const gap = now - lastWheelTime;
-
-    if (selectorLocked) {
-      // Absorb all wheel/momentum ticks while transitioning + during 600ms cooldown
-      lastWheelTime = now;
-      lastWheelAbsDelta = absDelta;
       return;
     }
 
-    // After cooldown: ignore decaying residual trackpad momentum tail until pause (>120ms) or fresh gesture surge
-    if (wheelTailGuardActive) {
-      const isFreshSurge = absDelta > lastWheelAbsDelta * 1.35 && absDelta >= 18;
-      if (gap < 120 && !isFreshSurge) {
-        lastWheelTime = now;
-        lastWheelAbsDelta = absDelta;
-        return;
-      }
-      wheelTailGuardActive = false;
+    const delta = scaledProgress - idx;
+    let opacity = 0;
+    let scale = 0.93;
+    let blurPx = 8;
+
+    if (delta >= 0 && delta < 1) {
+      // Outgoing card: fades out quickly (0..0.36) with slight scale & blur
+      const p = Math.min(1, delta / 0.36);
+      const eased = p * p * (3 - 2 * p);
+      opacity = 1 - eased;
+      scale = 1 - eased * 0.07;
+      blurPx = eased * 8;
+    } else if (delta < 0 && delta > -1) {
+      // Incoming card: stays hidden until shape starts forming (delta > -0.46), then fades in smoothly
+      const p = Math.max(0, 1 + delta / 0.46);
+      const eased = p * p * (3 - 2 * p);
+      opacity = eased;
+      scale = 0.93 + eased * 0.07;
+      blurPx = (1 - eased) * 8;
     }
 
-    lastWheelTime = now;
-    lastWheelAbsDelta = absDelta;
-  } else if (selectorLocked) {
-    return;
+    slot.style.opacity = opacity.toFixed(3);
+    slot.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
+    slot.style.filter = blurPx > 0.15 ? `blur(${blurPx.toFixed(1)}px)` : 'none';
+  });
+
+  updateSelectorDots(nearestIdx);
+}
+
+const HOLD_FRACTION = 0.4;
+const MODEL_SCROLL_VH = 1.8; // ~180vh per model
+const TOTAL_SCROLL_SLOTS = MODELS.length - 1 + HOLD_FRACTION; // 3 full model slots + final card hold
+
+function mapScrollProgressToModelState(progress) {
+  const rawSlot = Math.max(0, Math.min(TOTAL_SCROLL_SLOTS, progress * TOTAL_SCROLL_SLOTS));
+
+  if (rawSlot >= MODELS.length - 1) {
+    // Final card hold (Model 4)
+    return {
+      fromIdx: MODELS.length - 2,
+      toIdx: MODELS.length - 1,
+      segmentT: 1,
+      scaledCardProgress: MODELS.length - 1,
+      inHold: true
+    };
   }
 
-  const currentIdx = state.activeShapeIndex;
+  const fromIdx = Math.floor(rawSlot);
+  const toIdx = fromIdx + 1;
+  const local = rawSlot - fromIdx;
 
-  if (direction > 0) {
-    if (currentIdx < MODELS.length - 1) {
-      transitionToModel(currentIdx + 1, { fromWheel: isWheel });
-    } else {
-      // After Card 4, next downward gesture continues down the page
-      releaseDownToOutro();
-    }
-  } else if (direction < 0) {
-    if (currentIdx > 0) {
-      transitionToModel(currentIdx - 1, { fromWheel: isWheel });
-    } else {
-      // Scrolling up from Card 1 returns cleanly to the Hero
-      navigateTo('hero');
-    }
+  if (local <= HOLD_FRACTION) {
+    // First 40%: full hold on current card & shape (idle particle motion continues)
+    return {
+      fromIdx,
+      toIdx,
+      segmentT: 0,
+      scaledCardProgress: fromIdx,
+      inHold: true
+    };
   }
+
+  // Remaining 60%: full depth flythrough & card transition (0 -> 1)
+  const transitionT = Math.max(0, Math.min(1, (local - HOLD_FRACTION) / (1 - HOLD_FRACTION)));
+  return {
+    fromIdx,
+    toIdx,
+    segmentT: transitionT,
+    scaledCardProgress: fromIdx + transitionT,
+    inHold: false
+  };
 }
 
 function jumpToSelectorModel(idx) {
   const clamped = Math.max(0, Math.min(MODELS.length - 1, idx));
-  if (selectorInOutro) {
-    selectorInOutro = false;
-    window.scrollTo({ top: 0, behavior: 'auto' });
-    if (selectorObserver) selectorObserver.enable();
-  }
-  if (clamped === state.activeShapeIndex && !selectorTransitionTween) {
-    setStaticSelectorCard(clamped);
+
+  if (selectorTrigger && !reducedMotion()) {
+    const targetSlot = clamped === 0 ? 0 : clamped + 0.06;
+    const targetProgress = Math.min(1, targetSlot / TOTAL_SCROLL_SLOTS);
+    const targetScroll =
+      selectorTrigger.start + targetProgress * (selectorTrigger.end - selectorTrigger.start);
+    if (lenis) {
+      lenis.resize();
+      lenis.scrollTo(targetScroll, { duration: 1.0, force: true });
+    } else {
+      window.scrollTo({ top: targetScroll, behavior: 'smooth' });
+    }
     return;
   }
-  // Clicking a side dot jumps straight to that card
-  wheelTailGuardActive = false;
-  transitionToModel(clamped, { fromWheel: false });
+
+  updateSelectorCards(clamped);
+  storm.morphToShape(MODELS[clamped].id, { duration: 0.01, opacityPreset: 'hero' });
 }
 
-function destroySelectorControls() {
-  clearSelectorTimers();
-  selectorLocked = false;
-  selectorInOutro = false;
-  wheelTailGuardActive = false;
-
-  if (selectorObserver) {
-    selectorObserver.kill();
-    selectorObserver = null;
+function destroySelectorScrollTrigger() {
+  destroyLenis();
+  if (selectorTrigger) {
+    selectorTrigger.kill(true);
+    selectorTrigger = null;
   }
-  if (selectorOutroTrigger) {
-    selectorOutroTrigger.kill();
-    selectorOutroTrigger = null;
-  }
-  storm.setScrollVelocity(0);
 }
 
-/**
- * Uses GSAP ScrollTrigger + Observer for discrete 1-gesture-per-model navigation.
- * Lenis and ScrollTrigger snapping are intentionally disabled here so there is zero conflict.
- */
-function initSelectorControls(initialIndex = 0) {
-  destroySelectorControls();
+function initSelectorScrollTrigger() {
+  destroySelectorScrollTrigger();
   if (!selectorStage) return;
 
-  window.scrollTo({ top: 0, behavior: 'auto' });
-  setStaticSelectorCard(initialIndex);
+  updateSelectorCards(0);
 
-  // Set starting particle formation crisply at rest (no accidental motion on arrival)
-  if (initialIndex === 0) {
-    storm.setScrollMorph(MODELS[0].id, MODELS[1].id, 0, { totalProgress: 0 });
-  } else {
-    const prevIdx = Math.max(0, initialIndex - 1);
-    storm.setScrollMorph(MODELS[prevIdx].id, MODELS[initialIndex].id, 1, {
-      totalProgress: initialIndex / (MODELS.length - 1)
-    });
+  if (reducedMotion()) {
+    storm.morphToShape(MODELS[0].id, { duration: 0.01, opacityPreset: 'hero' });
+    return;
   }
 
-  // Short entry settle lock so Card 1 stays fully visible until the user makes a fresh gesture
-  engageCooldownHold(450);
+  selectorTrigger = ScrollTrigger.create({
+    trigger: selectorStage,
+    start: 'top top',
+    end: () => `+=${Math.round(window.innerHeight * MODEL_SCROLL_VH * TOTAL_SCROLL_SLOTS)}`,
+    pin: true,
+    pinSpacing: true,
+    anticipatePin: 1,
+    scrub: 0.25,
+    invalidateOnRefresh: true,
+    snap: {
+      snapTo: (value) => {
+        const rawSlot = value * TOTAL_SCROLL_SLOTS;
+        if (rawSlot >= MODELS.length - 1) return value;
+        const idx = Math.floor(rawSlot);
+        const local = rawSlot - idx;
+        // Stay still inside any card's 40% hold zone
+        if (local <= HOLD_FRACTION) return value;
+        // Gently snap to nearest model when released mid-transition
+        const transitionT = (local - HOLD_FRACTION) / (1 - HOLD_FRACTION);
+        const targetSlot = transitionT < 0.5 ? idx + HOLD_FRACTION * 0.5 : idx + 1 + 0.06;
+        return Math.max(0, Math.min(1, targetSlot / TOTAL_SCROLL_SLOTS));
+      },
+      duration: { min: 0.3, max: 0.6 },
+      delay: 0.1,
+      ease: 'power2.inOut'
+    },
+    onRefresh: () => {
+      if (lenis) lenis.resize();
+      syncCardMaskToStorm();
+    },
+    onUpdate: (self) => {
+      if (state.currentView !== 'selector' || state.transitioning) return;
+      const mapped = mapScrollProgressToModelState(self.progress);
 
-  // ScrollTrigger monitors the continuation section below Card 4 so scrolling back up re-locks on Card 4
-  if (selectorOutro) {
-    selectorOutroTrigger = ScrollTrigger.create({
-      trigger: selectorOutro,
-      start: 'top bottom-=40',
-      onLeaveBack: () => {
-        reenterFromOutro();
+      if (mapped.inHold) {
+        storm.setScrollVelocity(0);
       }
-    });
-  }
 
-  // GSAP Observer intercepts wheel, trackpad swipe, and touch swipe:
-  // wheelSpeed: -1 aligns wheel-down and touch-swipe-up -> onUp (next model),
-  // and wheel-up and touch-swipe-down -> onDown (previous model).
-  selectorObserver = Observer.create({
-    target: window,
-    type: 'wheel,touch',
-    wheelSpeed: -1,
-    tolerance: 22,
-    preventDefault: true,
-    onUp: (self) => handleSelectorGesture(1, self),
-    onDown: (self) => handleSelectorGesture(-1, self)
+      storm.setScrollMorph(MODELS[mapped.fromIdx].id, MODELS[mapped.toIdx].id, mapped.segmentT, {
+        totalProgress: mapped.scaledCardProgress / (MODELS.length - 1)
+      });
+      updateSelectorCards(mapped.scaledCardProgress);
+    }
   });
 
   ScrollTrigger.refresh();
+  initLenis();
   requestAnimationFrame(syncCardMaskToStorm);
 }
 
 function updateNavActive(viewName) {
   navHeroBtn.classList.toggle('is-active', viewName === 'hero');
-  navModelsBtn.classList.toggle(
-    'is-active',
-    viewName === 'selector' || viewName === 'detail' || viewName === 'himawari'
-  );
+  navModelsBtn.classList.toggle('is-active', viewName === 'selector' || viewName === 'detail');
 }
 
 function focusViewControl(viewName) {
@@ -496,7 +403,7 @@ function switchView(nextView, { onRevealed } = {}) {
   if (!nextEl || state.currentView === nextView) return;
 
   if (state.currentView === 'selector') {
-    destroySelectorControls();
+    destroySelectorScrollTrigger();
   }
 
   state.currentView = nextView;
@@ -571,10 +478,10 @@ function navigateTo(viewName) {
     storm.setFaultState('neutral');
     storm.setViewCamera('selector');
     storm.setSelectorLayout(true);
-    storm.morphToShape(MODELS[0].id, { duration: 0.85, breakAmount: 0.8, opacityPreset: 'hero' });
+    storm.morphToShape(MODELS[0].id, { duration: 0.9, breakAmount: 0.85, opacityPreset: 'hero' });
     switchView('selector', {
       onRevealed: () => {
-        initSelectorControls(0);
+        initSelectorScrollTrigger();
       }
     });
   }
@@ -594,7 +501,7 @@ function openHimawariView() {
     duration: reducedMotion() ? 0.01 : 0.28,
     ease: 'power2.in',
     onComplete: () => {
-      destroySelectorControls();
+      destroySelectorScrollTrigger();
       prevEl.hidden = true;
       prevEl.classList.remove('is-active');
       prevEl.style.opacity = '';
@@ -602,9 +509,10 @@ function openHimawariView() {
     }
   });
 
+  // Cyclone shape bursts apart, regathers into the ring of dots, then HIMAWARI fades in (~1s total)
   storm.triggerCycloneToHimawari(() => {
     state.currentView = 'himawari';
-    updateNavActive('himawari');
+    updateNavActive('detail');
     window.scrollTo({ top: 0, behavior: 'auto' });
 
     himawariEl.hidden = false;
@@ -674,7 +582,7 @@ function closeHimawariToSelector() {
         clearProps: 'transform,opacity',
         onComplete: () => {
           state.transitioning = false;
-          initSelectorControls(0);
+          initSelectorScrollTrigger();
           focusViewControl('selector');
         }
       }
@@ -718,7 +626,7 @@ function openModelDetail(modelId) {
     duration: reducedMotion() ? 0.01 : 0.28,
     ease: 'power2.in',
     onComplete: () => {
-      destroySelectorControls();
+      destroySelectorScrollTrigger();
       prevEl.hidden = true;
       prevEl.classList.remove('is-active');
       prevEl.style.opacity = '';
@@ -804,19 +712,6 @@ function bindGlobalControls() {
   navHeroBtn.addEventListener('click', () => navigateTo('hero'));
   navModelsBtn.addEventListener('click', () => navigateTo('selector'));
 
-  if (outroReturnModelsBtn) {
-    outroReturnModelsBtn.addEventListener('click', () => reenterFromOutro());
-  }
-  if (outroReturnHeroBtn) {
-    outroReturnHeroBtn.addEventListener('click', () => navigateTo('hero'));
-  }
-
-  window.addEventListener('resize', () => {
-    if (state.currentView === 'selector') {
-      syncCardMaskToStorm();
-    }
-  }, { passive: true });
-
   if (isMobileViewport()) {
     const hint = document.querySelector('.hero-interaction-hint');
     if (hint) {
@@ -834,10 +729,10 @@ function bindGlobalControls() {
     } else if (state.currentView === 'selector' && !state.transitioning) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
         event.preventDefault();
-        handleSelectorGesture(1, null);
+        jumpToSelectorModel(state.activeShapeIndex + 1);
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
         event.preventDefault();
-        handleSelectorGesture(-1, null);
+        jumpToSelectorModel(state.activeShapeIndex - 1);
       }
     }
   });
