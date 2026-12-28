@@ -395,22 +395,22 @@ export class DetailViewController {
       if (this.activeModel.id === 'imputation') {
         this.setParticleState(
           'corrected',
-          result.imputed_count > 0 ? 'CORRECTED · SETTLED BLUE' : 'VERIFIED · SETTLED BLUE'
+          result.imputed_count > 0 ? 'CORRECTED · SETTLED' : 'VERIFIED · SETTLED'
         );
       } else if (this.activeModel.id === 'cyclone') {
         this.setParticleState(
           result.genuine_event ? 'fault' : 'corrected',
-          result.genuine_event ? 'CYCLONE ALERT · JITTER' : 'CLEAR · SETTLED BLUE'
+          result.genuine_event ? 'CYCLONE ALERT · JITTER' : 'CLEAR · SETTLED'
         );
       } else if (this.activeModel.id === 'fault') {
         this.setParticleState(
           result.alert ? 'fault' : 'corrected',
-          result.alert ? `FAULT (${result.root_cause.toUpperCase()}) · JITTER` : 'CLEAR · SETTLED BLUE'
+          result.alert ? `FAULT (${result.root_cause.toUpperCase()}) · JITTER` : 'CLEAR · SETTLED'
         );
       } else if (this.activeModel.id === 'degradation') {
         this.setParticleState(
           result.health_score < 60 ? 'fault' : 'corrected',
-          result.health_score < 60 ? 'DEGRADATION · JITTER' : 'HEALTHY · SETTLED BLUE'
+          result.health_score < 60 ? 'DEGRADATION · JITTER' : 'HEALTHY · SETTLED'
         );
       }
     } catch (err) {

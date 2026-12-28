@@ -17,6 +17,7 @@
   /* Shared Three.js particle palette (dark mode) */
   --particle-primary: #6be8ff;
   --particle-secondary: #ffffff;
+  --particle-highlight: #ffffff;
   --particle-fault: #ff4b3e;
   --particle-fault-hot: #ff9e8a;
   --particle-settled: #38b6ff;
@@ -61,12 +62,13 @@
   --alert: #c2410c;
   --alert-glow: rgba(194, 65, 12, 0.16);
 
-  /* Shared Three.js particle palette (light mode) */
-  --particle-primary: #0b6e99;
-  --particle-secondary: #1e3a5f;
+  /* Shared Three.js particle palette (light mode: 50% emerald, 30% deep forest, 20% fresh green) */
+  --particle-primary: #059669;
+  --particle-secondary: #065f46;
+  --particle-highlight: #10b981;
   --particle-fault: #c2410c;
   --particle-fault-hot: #ea580c;
-  --particle-settled: #0b6e99;
+  --particle-settled: #10b981;
 
   /* Shared Chart.js palette (light mode) */
   --chart-line: #0b6e99;
@@ -2223,9 +2225,9 @@ body.has-custom-cursor [role='button'] {
 }
 
 :root[data-theme='light'] .badge-state.is-corrected {
-  color: #0b6e99;
-  background: rgba(11, 110, 153, 0.1);
-  border-color: rgba(11, 110, 153, 0.35);
+  color: #059669;
+  background: rgba(5, 150, 105, 0.1);
+  border-color: rgba(5, 150, 105, 0.35);
 }
 
 :root[data-theme='light'] .sample-pill {

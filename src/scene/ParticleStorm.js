@@ -160,8 +160,10 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
 `;
 
 const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
   uniform vec3 uColorCyan;
   uniform vec3 uColorIce;
+  uniform vec3 uColorHighlight;
   uniform vec3 uColorFault;
   uniform vec3 uColorFaultHot;
   uniform vec3 uColorBlue;
@@ -185,17 +187,26 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
     if (d > 0.5) discard;
 
     if (uLightMode > 0.5) {
-      // Light mode: crisp normal-blended particles (no bloom, no white blowout)
-      vec3 baseColor = mix(uColorCyan, uColorIce, vSeed);
-      vec3 blueColor = mix(uColorBlue, uColorIce, vSeed * 0.5);
-      vec3 faultColor = mix(uColorFault, uColorFaultHot, vSeed * 0.3);
+      // Light mode: crisp round particles with soft edges, normal blending, no bloom
+      // Palette mix: ~30% deep forest (depth), ~50% emerald (main), ~20% fresh green (highlights)
+      // Gentle color shift as particles drift, morph, or scatter
+      float motionShift = sin(uTime * 0.45 + vSeed * 6.28318) * 0.065 + min(vEnergy, 1.0) * 0.16;
+      float band = clamp(vSeed + (vDepth - 0.5) * 0.14 + motionShift, 0.0, 1.0);
 
-      vec3 color = mix(baseColor, blueColor, uBlueMix);
+      // 0.00-0.30 Deep Forest -> 0.30-0.80 Emerald -> 0.80-1.00 Fresh Green
+      vec3 greenMix = mix(uColorIce, uColorCyan, smoothstep(0.18, 0.42, band));
+      greenMix = mix(greenMix, uColorHighlight, smoothstep(0.72, 0.92, band));
+
+      // After correction, settle into crisp fresh-emerald green
+      vec3 correctedGreen = mix(uColorCyan, uColorBlue, 0.45 + vSeed * 0.35);
+      vec3 faultColor = mix(uColorFault, uColorFaultHot, vSeed * 0.25);
+
+      vec3 color = mix(greenMix, correctedGreen, uBlueMix);
       color = mix(color, faultColor, uFaultMix);
 
-      float disc = smoothstep(0.5, 0.14, d);
-      float alpha = disc * (0.76 + vDepth * 0.24) * uOpacityScale;
-      gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.94));
+      float disc = smoothstep(0.5, 0.2, d);
+      float alpha = disc * (0.85 + vDepth * 0.1) * uOpacityScale;
+      gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.95));
       return;
     }
 
@@ -437,6 +448,7 @@ export class ParticleStorm {
 
       uColorCyan: { value: new THREE.Color(this.themeTokens.particles.primary) },
       uColorIce: { value: new THREE.Color(this.themeTokens.particles.secondary) },
+      uColorHighlight: { value: new THREE.Color(this.themeTokens.particles.highlight) },
       uColorFault: { value: new THREE.Color(this.themeTokens.particles.fault) },
       uColorFaultHot: { value: new THREE.Color(this.themeTokens.particles.faultHot) },
       uColorBlue: { value: new THREE.Color(this.themeTokens.particles.settled) },
@@ -503,9 +515,9 @@ export class ParticleStorm {
   getOpacityPreset(preset = 'hero') {
     const mobile = isMobileViewport();
     if (this.isLightMode) {
-      if (preset === 'full') return 0.9;
-      if (preset === 'detail') return mobile ? 0.5 : 0.62;
-      return mobile ? 0.82 : 0.86;
+      if (preset === 'full') return 0.95;
+      if (preset === 'detail') return mobile ? 0.52 : 0.64;
+      return mobile ? 0.85 : 0.9;
     }
     if (preset === 'full') {
       return mobile ? PARTICLE_STYLE.opacity.fullMobile : PARTICLE_STYLE.opacity.fullDesktop;
@@ -529,6 +541,7 @@ export class ParticleStorm {
 
     this.uniforms.uColorCyan.value.set(tokens.particles.primary);
     this.uniforms.uColorIce.value.set(tokens.particles.secondary);
+    this.uniforms.uColorHighlight.value.set(tokens.particles.highlight);
     this.uniforms.uColorFault.value.set(tokens.particles.fault);
     this.uniforms.uColorFaultHot.value.set(tokens.particles.faultHot);
     this.uniforms.uColorBlue.value.set(tokens.particles.settled);

@@ -51,11 +51,12 @@ export function readThemeColors() {
     accent: read('--accent', isLight ? '#0B6E99' : '#5CE1FF'),
     alert: read('--alert', isLight ? '#C2410C' : '#FF6B5C'),
     particles: {
-      primary: read('--particle-primary', isLight ? '#0B6E99' : '#6BE8FF'),
-      secondary: read('--particle-secondary', isLight ? '#1E3A5F' : '#FFFFFF'),
+      primary: read('--particle-primary', isLight ? '#059669' : '#6BE8FF'),
+      secondary: read('--particle-secondary', isLight ? '#065F46' : '#FFFFFF'),
+      highlight: read('--particle-highlight', isLight ? '#10B981' : '#FFFFFF'),
       fault: read('--particle-fault', isLight ? '#C2410C' : '#FF4B3E'),
       faultHot: read('--particle-fault-hot', isLight ? '#EA580C' : '#FF9E8A'),
-      settled: read('--particle-settled', isLight ? '#0B6E99' : '#38B6FF')
+      settled: read('--particle-settled', isLight ? '#10B981' : '#38B6FF')
     },
     chart: {
       line: read('--chart-line', isLight ? '#0B6E99' : '#5CE1FF'),
