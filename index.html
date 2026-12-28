@@ -9,17 +9,33 @@
     />
     <meta name="theme-color" content="#05070A" />
     <title>SkyGuard AI — AWS Anomaly Intelligence</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('skyguard-theme');
+          var theme =
+            saved === 'light' || saved === 'dark'
+              ? saved
+              : window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-lJZjP6iq.js"></script>
+    <script type="module" crossorigin src="./assets/index-CoUWePTL.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/gsap-DjKJqAo0.js">
-    <link rel="modulepreload" crossorigin href="./assets/three-CXNKwwQ3.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-8s0pfwqc.js">
     <link rel="modulepreload" crossorigin href="./assets/chart-_215xRtk.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-DDsgNszG.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-Cy0JwU1u.css">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -57,6 +73,32 @@
           <span class="pill-dot" aria-hidden="true"></span>
           DEMO ENGINE
         </span>
+        <button
+          type="button"
+          id="theme-toggle-btn"
+          class="theme-toggle-btn"
+          aria-label="Switch to light mode"
+          aria-pressed="false"
+        >
+          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8" />
+            <path
+              d="M12 2.75V5M12 19V21.25M4.75 12H2.5M21.5 12H19.25M6.87 6.87L5.28 5.28M18.72 18.72L17.13 17.13M17.13 6.87L18.72 5.28M5.28 18.72L6.87 17.13"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M20.2 14.3A8.2 8.2 0 0 1 9.7 3.8a8.4 8.4 0 1 0 10.5 10.5Z"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </nav>
     </header>
 
