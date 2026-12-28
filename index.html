@@ -171,21 +171,6 @@
             <!-- Rendered from src/config/models.js -->
           </nav>
         </div>
-
-        <!-- Post-Card-4 continuation footer reached after scrolling down from Card 4 -->
-        <div id="selector-outro" class="selector-outro">
-          <div class="selector-outro-inner">
-            <p class="eyebrow selector-outro-eyebrow">SKYGUARD AI · ALL 4 MODELS EXPLORED</p>
-            <h3 class="selector-outro-title">Ready to inspect live weather station telemetry?</h3>
-            <p class="selector-outro-copy">
-              Select any model above to upload your CSV series, scan satellite frames in HIMAWARI, or run built-in meteorological scenarios.
-            </p>
-            <div class="selector-outro-actions">
-              <button type="button" id="outro-return-models-btn" class="btn btn-primary">Back to models</button>
-              <button type="button" id="outro-return-hero-btn" class="btn btn-secondary">Return to overview</button>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- 3. MODEL DETAIL VIEW -->
@@ -523,6 +508,452 @@
             <button type="button" class="himawari-action-btn" data-himawari-action="mode">Mode</button>
             <button type="button" class="himawari-action-btn" data-himawari-action="sound">Sound</button>
           </div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 5. MIHARI FULL-SCREEN FAULT & ANOMALY WATCH (Control room, accent #FF3B3B) -->
+    <section
+      id="view-mihari"
+      class="inst-view view-mihari"
+      aria-label="MIHARI Fault and anomaly watch"
+      hidden
+    >
+      <div class="inst-grain" aria-hidden="true"></div>
+      <span class="inst-corner is-tl" aria-hidden="true"></span>
+      <span class="inst-corner is-tr" aria-hidden="true"></span>
+      <span class="inst-corner is-bl" aria-hidden="true"></span>
+      <span class="inst-corner is-br" aria-hidden="true"></span>
+
+      <div class="inst-shell mihari-shell">
+        <header class="inst-header">
+          <div class="inst-brand-block">
+            <div class="inst-wordmark-row">
+              <h2 class="inst-wordmark">MIHARI</h2>
+              <span class="inst-brand-dot" aria-hidden="true"></span>
+            </div>
+            <p class="inst-subtitle">FAULT &amp; ANOMALY WATCH · v1.0</p>
+            <p class="inst-state-line">
+              <span class="inst-state-key">STATE</span>
+              <span class="inst-state-arrow" aria-hidden="true">▸</span>
+              <span id="mihari-state-text" class="inst-state-val">STANDBY</span>
+              <span class="inst-cursor-block" aria-hidden="true"></span>
+            </p>
+          </div>
+
+          <div class="inst-top-controls">
+            <span class="inst-demo-badge">Demo</span>
+            <button
+              type="button"
+              id="mihari-back-btn"
+              class="inst-back-btn"
+              aria-label="Back to SkyGuard models"
+              title="Back to models (Esc)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M14.5 10H5.5M5.5 10L9.75 5.75M5.5 10L9.75 14.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>BACK</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="inst-toolbar" aria-label="Telemetry dataset input">
+          <div id="mihari-samples" class="inst-samples" role="group" aria-label="Sample datasets"></div>
+          <div class="inst-csv-actions">
+            <input id="mihari-file-input" type="file" accept=".csv,text/csv" class="sr-only" />
+            <button type="button" id="mihari-csv-btn" class="inst-csv-btn">
+              <span>+ DROP / UPLOAD CSV</span>
+            </button>
+          </div>
+        </div>
+        <div id="mihari-feedback" class="inst-feedback" role="alert" aria-live="polite" hidden></div>
+
+        <div class="mihari-control-grid">
+          <!-- Left: Rotating radar sweep -->
+          <div class="inst-panel mihari-radar-panel">
+            <div class="inst-panel-head">
+              <span class="inst-panel-title">RADAR SWEEP · INCOMING READINGS</span>
+              <span id="mihari-radar-meta" class="inst-panel-meta">STANDBY</span>
+            </div>
+            <div class="mihari-radar-stage">
+              <canvas
+                id="mihari-radar-canvas"
+                class="mihari-radar-canvas"
+                aria-label="Rotating radar sweep plotting incoming weather readings and fault blips"
+                role="img"
+              ></canvas>
+            </div>
+            <p class="inst-panel-foot">CLICK ANY RED BLIP OR FEED ITEM TO INSPECT FAULT CAUSE</p>
+          </div>
+
+          <!-- Right: Live alert feed -->
+          <div class="inst-panel mihari-feed-panel">
+            <div class="inst-panel-head">
+              <span class="inst-panel-title">LIVE ALERT FEED</span>
+              <span class="inst-demo-tag">Demo</span>
+            </div>
+
+            <div class="mihari-kpi-strip">
+              <div class="mihari-kpi">
+                <span class="mihari-kpi-label">STATUS</span>
+                <strong id="mihari-alert-status" class="mihari-kpi-val">STANDBY</strong>
+              </div>
+              <div class="mihari-kpi">
+                <span class="mihari-kpi-label">SEVERITY</span>
+                <strong id="mihari-severity" class="mihari-kpi-val">—</strong>
+              </div>
+              <div class="mihari-kpi">
+                <span class="mihari-kpi-label">CONFIDENCE</span>
+                <strong id="mihari-confidence" class="mihari-kpi-val">—</strong>
+              </div>
+              <div class="mihari-kpi">
+                <span class="mihari-kpi-label">ROOT CAUSE</span>
+                <strong id="mihari-root-cause" class="mihari-kpi-val">—</strong>
+              </div>
+            </div>
+
+            <div id="mihari-alert-feed" class="mihari-alert-feed" aria-live="polite">
+              <div class="mihari-feed-clear">AWAITING TELEMETRY SWEEP...</div>
+            </div>
+
+            <div id="mihari-explanation" class="mihari-explanation" aria-live="polite">
+              Select a sample or drop a CSV file to start fault watch.
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom: Full-width interactive strip chart -->
+        <div class="inst-panel mihari-strip-panel">
+          <div class="inst-panel-head mihari-strip-head">
+            <div class="mihari-strip-title-group">
+              <span class="inst-panel-title">STRIP CHART · CLICK FAULT MARKERS TO EXPLAIN</span>
+              <span id="mihari-strip-caption" class="inst-panel-meta">—</span>
+            </div>
+            <div id="mihari-channel-tabs" class="inst-channel-tabs" role="tablist" aria-label="Strip chart channel">
+              <button type="button" class="inst-tab is-active" role="tab" data-channel="temperature">TEMP °C</button>
+              <button type="button" class="inst-tab" role="tab" data-channel="pressure">PRESS hPa</button>
+              <button type="button" class="inst-tab" role="tab" data-channel="humidity">HUM %</button>
+            </div>
+          </div>
+          <div class="mihari-strip-wrap">
+            <canvas
+              id="mihari-strip-canvas"
+              class="mihari-strip-canvas"
+              aria-label="Full-width telemetry strip chart with clickable fault markers"
+              role="img"
+            ></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. KOTOBUKI FULL-SCREEN SENSOR HEALTH MONITOR (Vertical health report, accent #FFB020) -->
+    <section
+      id="view-kotobuki"
+      class="inst-view view-kotobuki"
+      aria-label="KOTOBUKI Sensor health monitor"
+      hidden
+    >
+      <div class="inst-grain" aria-hidden="true"></div>
+      <span class="inst-corner is-tl" aria-hidden="true"></span>
+      <span class="inst-corner is-tr" aria-hidden="true"></span>
+      <span class="inst-corner is-bl" aria-hidden="true"></span>
+      <span class="inst-corner is-br" aria-hidden="true"></span>
+
+      <div class="inst-shell kotobuki-shell">
+        <header class="inst-header">
+          <div class="inst-brand-block">
+            <div class="inst-wordmark-row">
+              <h2 class="inst-wordmark">KOTOBUKI</h2>
+              <span class="inst-brand-dot" aria-hidden="true"></span>
+            </div>
+            <p class="inst-subtitle">SENSOR HEALTH MONITOR · v1.0</p>
+            <p class="inst-state-line">
+              <span class="inst-state-key">STATE</span>
+              <span class="inst-state-arrow" aria-hidden="true">▸</span>
+              <span id="kotobuki-state-text" class="inst-state-val">STANDBY</span>
+              <span class="inst-cursor-block" aria-hidden="true"></span>
+            </p>
+          </div>
+
+          <div class="inst-top-controls">
+            <span class="inst-demo-badge">Demo</span>
+            <button
+              type="button"
+              id="kotobuki-back-btn"
+              class="inst-back-btn"
+              aria-label="Back to SkyGuard models"
+              title="Back to models (Esc)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M14.5 10H5.5M5.5 10L9.75 5.75M5.5 10L9.75 14.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>BACK</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="inst-toolbar" aria-label="Telemetry dataset input">
+          <div id="kotobuki-samples" class="inst-samples" role="group" aria-label="Sample datasets"></div>
+          <div class="inst-csv-actions">
+            <input id="kotobuki-file-input" type="file" accept=".csv,text/csv" class="sr-only" />
+            <button type="button" id="kotobuki-csv-btn" class="inst-csv-btn">
+              <span>+ DROP / UPLOAD CSV</span>
+            </button>
+          </div>
+        </div>
+        <div id="kotobuki-feedback" class="inst-feedback" role="alert" aria-live="polite" hidden></div>
+
+        <div class="kotobuki-report">
+          <!-- Three large dot gauges in a row -->
+          <div class="kotobuki-gauges-row">
+            <article class="inst-panel kotobuki-gauge-card">
+              <div class="inst-panel-head">
+                <span class="inst-panel-title">01 · TEMPERATURE PROBE</span>
+                <span class="inst-panel-meta">°C</span>
+              </div>
+              <div class="kotobuki-gauge-stage">
+                <canvas
+                  id="kotobuki-gauge-temp"
+                  class="kotobuki-gauge-canvas"
+                  aria-label="Temperature sensor dot health gauge"
+                  role="img"
+                ></canvas>
+                <div class="kotobuki-gauge-readout">
+                  <strong id="kotobuki-score-temp" class="kotobuki-gauge-score">--%</strong>
+                  <span id="kotobuki-status-temp" class="kotobuki-gauge-status">STANDBY</span>
+                </div>
+              </div>
+              <p class="inst-panel-foot">DOTS ERODE AS THERMISTOR DRIFTS</p>
+            </article>
+
+            <article class="inst-panel kotobuki-gauge-card">
+              <div class="inst-panel-head">
+                <span class="inst-panel-title">02 · PRESSURE TRANSDUCER</span>
+                <span class="inst-panel-meta">hPa</span>
+              </div>
+              <div class="kotobuki-gauge-stage">
+                <canvas
+                  id="kotobuki-gauge-press"
+                  class="kotobuki-gauge-canvas"
+                  aria-label="Pressure sensor dot health gauge"
+                  role="img"
+                ></canvas>
+                <div class="kotobuki-gauge-readout">
+                  <strong id="kotobuki-score-press" class="kotobuki-gauge-score">--%</strong>
+                  <span id="kotobuki-status-press" class="kotobuki-gauge-status">STANDBY</span>
+                </div>
+              </div>
+              <p class="inst-panel-foot">BAROMETRIC ZERO-POINT STABILITY</p>
+            </article>
+
+            <article class="inst-panel kotobuki-gauge-card">
+              <div class="inst-panel-head">
+                <span class="inst-panel-title">03 · HUMIDITY CAPACITOR</span>
+                <span class="inst-panel-meta">% RH</span>
+              </div>
+              <div class="kotobuki-gauge-stage">
+                <canvas
+                  id="kotobuki-gauge-hum"
+                  class="kotobuki-gauge-canvas"
+                  aria-label="Humidity sensor dot health gauge"
+                  role="img"
+                ></canvas>
+                <div class="kotobuki-gauge-readout">
+                  <strong id="kotobuki-score-hum" class="kotobuki-gauge-score">--%</strong>
+                  <span id="kotobuki-status-hum" class="kotobuki-gauge-status">STANDBY</span>
+                </div>
+              </div>
+              <p class="inst-panel-foot">POLYMER HYSTERESIS &amp; SATURATION</p>
+            </article>
+          </div>
+
+          <!-- Below gauges: Timeline from today to next maintenance date -->
+          <section class="inst-panel kotobuki-timeline-panel" aria-label="Maintenance schedule timeline">
+            <div class="kotobuki-timeline-top">
+              <div>
+                <span class="inst-panel-title">MAINTENANCE HORIZON · TODAY → NEXT SERVICE</span>
+                <p id="kotobuki-timeline-note" class="kotobuki-timeline-note">
+                  Select a sample or drop a CSV to estimate sensor life.
+                </p>
+              </div>
+              <div class="kotobuki-summary-kpis">
+                <div class="kotobuki-kpi">
+                  <span class="kotobuki-kpi-label">STATION HEALTH</span>
+                  <strong id="kotobuki-overall-health" class="kotobuki-kpi-val">—</strong>
+                </div>
+                <div class="kotobuki-kpi">
+                  <span class="kotobuki-kpi-label">NEXT SERVICE</span>
+                  <strong id="kotobuki-days-val" class="kotobuki-kpi-val">—</strong>
+                </div>
+                <span class="inst-demo-tag">Demo</span>
+              </div>
+            </div>
+
+            <div class="kotobuki-timeline-bar-block">
+              <div class="kotobuki-timeline-dates">
+                <span id="kotobuki-today-date">TODAY</span>
+                <span id="kotobuki-next-date">SERVICE —</span>
+              </div>
+              <div class="kotobuki-timeline-track" aria-hidden="true">
+                <div id="kotobuki-timeline-fill" class="kotobuki-timeline-fill" style="width: 10%"></div>
+                <div id="kotobuki-timeline-marker" class="kotobuki-timeline-marker" style="left: 10%"></div>
+              </div>
+              <div class="kotobuki-timeline-ticks" aria-hidden="true">
+                <span>0D</span>
+                <span>45D</span>
+                <span>90D</span>
+                <span>135D</span>
+                <span>180D</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. KINTSUGI FULL-SCREEN DATA REPAIR STUDIO (Split screen, accent #D9A441) -->
+    <section
+      id="view-kintsugi"
+      class="inst-view view-kintsugi"
+      aria-label="KINTSUGI Data repair studio"
+      hidden
+    >
+      <div class="inst-grain" aria-hidden="true"></div>
+      <span class="inst-corner is-tl" aria-hidden="true"></span>
+      <span class="inst-corner is-tr" aria-hidden="true"></span>
+      <span class="inst-corner is-bl" aria-hidden="true"></span>
+      <span class="inst-corner is-br" aria-hidden="true"></span>
+
+      <div class="inst-shell kintsugi-shell">
+        <header class="inst-header">
+          <div class="inst-brand-block">
+            <div class="inst-wordmark-row">
+              <h2 class="inst-wordmark">KINTSUGI</h2>
+              <span class="inst-brand-dot" aria-hidden="true"></span>
+            </div>
+            <p class="inst-subtitle">DATA REPAIR STUDIO · v1.0</p>
+            <p class="inst-state-line">
+              <span class="inst-state-key">STATE</span>
+              <span class="inst-state-arrow" aria-hidden="true">▸</span>
+              <span id="kintsugi-state-text" class="inst-state-val">STANDBY</span>
+              <span class="inst-cursor-block" aria-hidden="true"></span>
+            </p>
+          </div>
+
+          <div class="inst-top-controls">
+            <span class="inst-demo-badge">Demo</span>
+            <button
+              type="button"
+              id="kintsugi-back-btn"
+              class="inst-back-btn"
+              aria-label="Back to SkyGuard models"
+              title="Back to models (Esc)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M14.5 10H5.5M5.5 10L9.75 5.75M5.5 10L9.75 14.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>BACK</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="inst-toolbar" aria-label="Telemetry dataset input">
+          <div id="kintsugi-samples" class="inst-samples" role="group" aria-label="Sample datasets"></div>
+          <div class="kintsugi-toolbar-right">
+            <div id="kintsugi-channel-tabs" class="inst-channel-tabs" role="tablist" aria-label="Repair channel">
+              <button type="button" class="inst-tab is-active" role="tab" data-channel="temperature">TEMP °C</button>
+              <button type="button" class="inst-tab" role="tab" data-channel="pressure">PRESS hPa</button>
+              <button type="button" class="inst-tab" role="tab" data-channel="humidity">HUM %</button>
+            </div>
+            <input id="kintsugi-file-input" type="file" accept=".csv,text/csv" class="sr-only" />
+            <button type="button" id="kintsugi-csv-btn" class="inst-csv-btn">
+              <span>+ DROP / UPLOAD CSV</span>
+            </button>
+          </div>
+        </div>
+        <div id="kintsugi-feedback" class="inst-feedback" role="alert" aria-live="polite" hidden></div>
+
+        <!-- Split screen comparison stage -->
+        <div class="inst-panel kintsugi-studio-panel">
+          <div id="kintsugi-split-stage" class="kintsugi-split-stage">
+            <span class="kintsugi-pane-tag is-left">LEFT · BROKEN DATA (GAPS &amp; SPIKES)</span>
+            <span class="kintsugi-pane-tag is-right">RIGHT · REPAIRED (GOLDEN SEAMS)</span>
+            <canvas
+              id="kintsugi-canvas"
+              class="kintsugi-canvas"
+              aria-label="Split-screen chart comparing broken raw weather data on the left with gold-repaired data on the right"
+              role="img"
+            ></canvas>
+            <div
+              id="kintsugi-divider"
+              class="kintsugi-divider"
+              role="slider"
+              tabindex="0"
+              aria-label="Drag divider to compare broken and repaired data"
+              aria-valuemin="8"
+              aria-valuemax="92"
+              aria-valuenow="50"
+              style="left: 50%"
+            >
+              <span class="kintsugi-divider-rail" aria-hidden="true"></span>
+              <span class="kintsugi-divider-grip" aria-hidden="true">◂ ▸</span>
+            </div>
+          </div>
+
+          <div class="kintsugi-slider-row">
+            <span>BROKEN</span>
+            <input
+              id="kintsugi-mobile-slider"
+              class="kintsugi-mobile-slider"
+              type="range"
+              min="8"
+              max="92"
+              value="50"
+              aria-label="Compare broken and repaired data"
+            />
+            <span>REPAIRED</span>
+          </div>
+        </div>
+
+        <!-- Repair ledger -->
+        <footer class="inst-panel kintsugi-ledger">
+          <div class="kintsugi-ledger-top">
+            <div class="kintsugi-kpis">
+              <div class="kintsugi-kpi">
+                <span class="kintsugi-kpi-label">REPAIRED</span>
+                <strong id="kintsugi-repaired-count" class="kintsugi-kpi-val">—</strong>
+              </div>
+              <div class="kintsugi-kpi">
+                <span class="kintsugi-kpi-label">PEAK DELTA</span>
+                <strong id="kintsugi-peak-delta" class="kintsugi-kpi-val">—</strong>
+              </div>
+              <span class="inst-demo-tag">Demo</span>
+            </div>
+            <p id="kintsugi-explanation" class="kintsugi-explanation">
+              Drag the gold divider left and right to compare raw gaps against reconstructed readings.
+            </p>
+          </div>
+          <div id="kintsugi-seam-list" class="kintsugi-seam-list" aria-live="polite"></div>
         </footer>
       </div>
     </section>

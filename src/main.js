@@ -7,6 +7,9 @@ import { ParticleStorm } from './scene/ParticleStorm.js';
 import { initCustomCursor } from './ui/cursor.js';
 import { DetailViewController } from './ui/detailView.js';
 import { HimawariViewController } from './ui/himawariView.js';
+import { MihariViewController } from './ui/mihariView.js';
+import { KotobukiViewController } from './ui/kotobukiView.js';
+import { KintsugiViewController } from './ui/kintsugiView.js';
 import { revealHeadingLetters, bindMagneticButtons } from './ui/motion.js';
 import { initTheme, subscribeTheme } from './ui/theme.js';
 
@@ -27,7 +30,10 @@ const views = {
   hero: document.getElementById('view-hero'),
   selector: document.getElementById('view-selector'),
   detail: document.getElementById('view-detail'),
-  himawari: document.getElementById('view-himawari')
+  himawari: document.getElementById('view-himawari'),
+  mihari: document.getElementById('view-mihari'),
+  kotobuki: document.getElementById('view-kotobuki'),
+  kintsugi: document.getElementById('view-kintsugi')
 };
 
 const heroTitle = document.getElementById('hero-title');
@@ -57,6 +63,24 @@ const detailController = new DetailViewController({
 const himawariController = new HimawariViewController({
   onBack: () => closeHimawariToSelector()
 });
+
+const mihariController = new MihariViewController({
+  onBack: () => closeInstrumentToSelector('mihari', 1)
+});
+
+const kotobukiController = new KotobukiViewController({
+  onBack: () => closeInstrumentToSelector('kotobuki', 2)
+});
+
+const kintsugiController = new KintsugiViewController({
+  onBack: () => closeInstrumentToSelector('kintsugi', 3)
+});
+
+const INSTRUMENT_MAP = {
+  fault: { viewKey: 'mihari', controller: mihariController, index: 1, focusId: 'mihari-back-btn' },
+  degradation: { viewKey: 'kotobuki', controller: kotobukiController, index: 2, focusId: 'kotobuki-back-btn' },
+  imputation: { viewKey: 'kintsugi', controller: kintsugiController, index: 3, focusId: 'kintsugi-back-btn' }
+};
 
 subscribeTheme((theme, tokens) => {
   storm.applyTheme(theme, tokens);
@@ -319,14 +343,15 @@ function destroySelectorScrollTrigger() {
   }
 }
 
-function initSelectorScrollTrigger() {
+function initSelectorScrollTrigger(initialIndex = 0) {
   destroySelectorScrollTrigger();
   if (!selectorStage) return;
 
-  updateSelectorCards(0);
+  const clampedIdx = Math.max(0, Math.min(MODELS.length - 1, initialIndex));
+  updateSelectorCards(clampedIdx);
 
   if (reducedMotion()) {
-    storm.morphToShape(MODELS[0].id, { duration: 0.01, opacityPreset: 'hero' });
+    storm.morphToShape(MODELS[clampedIdx].id, { duration: 0.01, opacityPreset: 'hero' });
     return;
   }
 
@@ -377,12 +402,35 @@ function initSelectorScrollTrigger() {
 
   ScrollTrigger.refresh();
   initLenis();
+
+  if (clampedIdx > 0 && selectorTrigger) {
+    const targetSlot = clampedIdx + 0.06;
+    const targetProgress = Math.min(1, targetSlot / TOTAL_SCROLL_SLOTS);
+    const targetScroll =
+      selectorTrigger.start + targetProgress * (selectorTrigger.end - selectorTrigger.start);
+    window.scrollTo(0, targetScroll);
+    if (lenis) {
+      lenis.resize();
+      lenis.scrollTo(targetScroll, { immediate: true, force: true });
+    }
+    ScrollTrigger.update();
+    const mapped = mapScrollProgressToModelState(targetProgress);
+    storm.setScrollVelocity(0);
+    storm.setScrollMorph(MODELS[mapped.fromIdx].id, MODELS[mapped.toIdx].id, mapped.segmentT, {
+      totalProgress: mapped.scaledCardProgress / (MODELS.length - 1)
+    });
+    updateSelectorCards(mapped.scaledCardProgress);
+  }
+
   requestAnimationFrame(syncCardMaskToStorm);
 }
 
 function updateNavActive(viewName) {
   navHeroBtn.classList.toggle('is-active', viewName === 'hero');
-  navModelsBtn.classList.toggle('is-active', viewName === 'selector' || viewName === 'detail');
+  navModelsBtn.classList.toggle(
+    'is-active',
+    ['selector', 'detail', 'himawari', 'mihari', 'kotobuki', 'kintsugi'].includes(viewName)
+  );
 }
 
 function focusViewControl(viewName) {
@@ -602,13 +650,140 @@ function closeHimawariToSelector() {
   });
 }
 
+function openInstrumentView(modelId) {
+  const entry = INSTRUMENT_MAP[modelId];
+  const model = getModelById(modelId);
+  if (!entry || !model || state.transitioning) return;
+
+  state.activeModelId = model.id;
+  state.activeShapeIndex = entry.index;
+  state.transitioning = true;
+
+  const prevEl = views[state.currentView];
+  const nextEl = views[entry.viewKey];
+
+  gsap.to(prevEl, {
+    opacity: 0,
+    scale: 0.96,
+    duration: reducedMotion() ? 0.01 : 0.28,
+    ease: 'power2.in',
+    onComplete: () => {
+      destroySelectorScrollTrigger();
+      prevEl.hidden = true;
+      prevEl.classList.remove('is-active');
+      prevEl.style.opacity = '';
+      prevEl.style.transform = '';
+    }
+  });
+
+  storm.triggerModelFlythrough(model, () => {
+    state.currentView = entry.viewKey;
+    updateNavActive(entry.viewKey);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    nextEl.hidden = false;
+    nextEl.classList.add('is-active');
+    entry.controller.open();
+
+    if (reducedMotion()) {
+      nextEl.style.opacity = '';
+      state.transitioning = false;
+      const focusEl = document.getElementById(entry.focusId);
+      if (focusEl) focusEl.focus({ preventScroll: true });
+      return;
+    }
+
+    gsap.fromTo(
+      nextEl,
+      { opacity: 0 },
+      {
+        opacity: 1,
+        duration: 0.34,
+        ease: 'power2.out',
+        clearProps: 'opacity',
+        onComplete: () => {
+          state.transitioning = false;
+          const focusEl = document.getElementById(entry.focusId);
+          if (focusEl) focusEl.focus({ preventScroll: true });
+        }
+      }
+    );
+  });
+}
+
+function closeInstrumentToSelector(viewKey, returnIndex) {
+  if (state.transitioning || state.currentView !== viewKey) return;
+  const entry = Object.values(INSTRUMENT_MAP).find((item) => item.viewKey === viewKey);
+  if (!entry) return;
+
+  state.transitioning = true;
+  const instEl = views[viewKey];
+  const selectorEl = views.selector;
+
+  const finishClose = () => {
+    entry.controller.close();
+    instEl.hidden = true;
+    instEl.classList.remove('is-active');
+    instEl.style.opacity = '';
+
+    state.currentView = 'selector';
+    state.activeModelId = null;
+    state.activeShapeIndex = returnIndex;
+    updateNavActive('selector');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    selectorEl.hidden = false;
+    selectorEl.classList.add('is-active');
+    updateSelectorCards(returnIndex);
+
+    storm.setFaultState('neutral');
+    storm.setViewCamera('selector');
+    storm.setSelectorLayout(true);
+    storm.morphToShape(MODELS[returnIndex].id, { duration: 0.75, breakAmount: 0.75, opacityPreset: 'hero' });
+
+    gsap.fromTo(
+      selectorEl,
+      { opacity: 0, y: 14 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: reducedMotion() ? 0.01 : 0.38,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        onComplete: () => {
+          state.transitioning = false;
+          initSelectorScrollTrigger(returnIndex);
+          focusViewControl('selector');
+        }
+      }
+    );
+  };
+
+  if (reducedMotion()) {
+    finishClose();
+    return;
+  }
+
+  gsap.to(instEl, {
+    opacity: 0,
+    duration: 0.28,
+    ease: 'power2.in',
+    onComplete: finishClose
+  });
+}
+
 /**
- * Selecting a model: Cyclone opens full-screen HIMAWARI; other 3 models open existing Detail View
+ * Selecting a model: Each of the 4 cards opens its own full-screen view
+ * (Cyclone -> HIMAWARI, Fault -> MIHARI, Degradation -> KOTOBUKI, Imputation -> KINTSUGI).
  */
 function openModelDetail(modelId) {
   if (state.transitioning) return;
   if (modelId === 'cyclone') {
     openHimawariView();
+    return;
+  }
+  if (INSTRUMENT_MAP[modelId]) {
+    openInstrumentView(modelId);
     return;
   }
   const model = getModelById(modelId);
