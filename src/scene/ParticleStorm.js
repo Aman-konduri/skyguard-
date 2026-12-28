@@ -10,7 +10,7 @@ import {
 } from './shapeGenerators.js';
 
 // Adjust this single value (in screen pixels) to change the cursor particle scatter radius
-export const CURSOR_SCATTER_RADIUS_PX = 70;
+export const CURSOR_SCATTER_RADIUS_PX = 135;
 
 const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -105,13 +105,13 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
       float dist = length(toParticle);
       if (dist < uCursorRadius) {
         float norm = dist / uCursorRadius;
-        float falloff = pow(1.0 - norm, 2.5);
+        float falloff = pow(1.0 - norm, 2.1);
         float softPush = falloff * uCursorActive;
         vec2 dir = dist > 0.001 ? normalize(toParticle) : vec2(cos(aSeed * 6.28), sin(aSeed * 6.28));
         vec2 tangent = vec2(-dir.y, dir.x);
-        pos.xy += (dir * (uCursorRadius * 0.36) + tangent * (uCursorRadius * 0.08) + uMouseVel * 0.22) * softPush;
-        pos.z += softPush * 0.32;
-        energy += softPush * 0.12;
+        pos.xy += (dir * (uCursorRadius * 0.58) + tangent * (uCursorRadius * 0.15) + uMouseVel * 0.38) * softPush;
+        pos.z += softPush * 0.62;
+        energy += softPush * 0.22;
       }
     }
 
